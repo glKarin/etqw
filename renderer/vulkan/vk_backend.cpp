@@ -490,6 +490,16 @@ void R_VK_TransformUniform4f(int dst, int src, void *to)
 	SHADER_UBO_STATE_NOT_UPDATE
 }
 
+void R_VK_TransformUniform2f(int dst, int src, void *to)
+{
+	if (SHADER_UBO_STATE_IS_DIRTY(src))
+	{
+		VEC2CPY(SHADER_UBO_PTR(to, dst), GLOBAL_UBO_PTR(src));
+		SHADER_UBO_STATE_MARK_UPDATE(src);
+	}
+	SHADER_UBO_STATE_NOT_UPDATE
+}
+
 void R_VK_TransformUniformMatrix4f(int dst, int src, void *to)
 {
 	if (SHADER_UBO_STATE_IS_DIRTY(src))
@@ -532,7 +542,12 @@ void R_VK_ClearUniform(int src)
  */
 void R_VK_CreatePipeline(VKShaderProgram_t *program)
 {
-    VkResult result;
+	VkResult result;
+
+	assert(VK_NULL_HANDLE != program->currentState.renderPass);
+	VkRenderPass pipelineRenderPass = program->currentState.renderPass;
+	const int colorAttachmentCount = vk_backend.currentRenderPass->colorAttachments;
+	const VkSampleCountFlagBits sampleCount = vk_backend.currentRenderPass->sampleCount;
 
 	VkCompareOp depthCompareOp = R_VK_GetDepthCompareOp(program->currentState.st1);
 	VkPrimitiveTopology primitiveTopology = R_VK_GetPrimitiveTopology(program->currentState.st1);
@@ -642,7 +657,7 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
 	VKZERO(multisampleStateCreateInfo);
     multisampleStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisampleStateCreateInfo.sampleShadingEnable = VK_FALSE;
-    multisampleStateCreateInfo.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    multisampleStateCreateInfo.rasterizationSamples = sampleCount;
     multisampleStateCreateInfo.minSampleShading = 1.0f;
     multisampleStateCreateInfo.pSampleMask = NULL;
     multisampleStateCreateInfo.alphaToCoverageEnable = VK_FALSE;
@@ -680,15 +695,11 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
     colorBlendAttachmentState.dstAlphaBlendFactor = dstBlendFactor;
 	colorBlendAttachmentState.alphaBlendOp = VK_BLEND_OP_ADD;
 
-	assert(VK_NULL_HANDLE != program->currentState.renderPass);
-	VkRenderPass pipelineRenderPass = program->currentState.renderPass;
-	int attachmentCount = vk_context.inRenderPass ? 1 : 0;
-
 	VkPipelineColorBlendStateCreateInfo colorBlendStateCreateInfo;
 	VKZERO(colorBlendStateCreateInfo);
     colorBlendStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     colorBlendStateCreateInfo.pAttachments = &colorBlendAttachmentState;
-    colorBlendStateCreateInfo.attachmentCount = attachmentCount;
+    colorBlendStateCreateInfo.attachmentCount = colorAttachmentCount;
     colorBlendStateCreateInfo.logicOpEnable = VK_FALSE;
     colorBlendStateCreateInfo.logicOp = VK_LOGIC_OP_COPY;
     colorBlendStateCreateInfo.blendConstants[0] = 0.0f;
@@ -1590,7 +1601,7 @@ void R_VK_EndFrame()
 {
     // 发送结束主渲染通道命令
     VK_EndRenderPass();
-	R_VK_SetRenderPass(VK_NULL_HANDLE, 0, 0);
+	R_VK_SetRenderPass(NULL, 0, 0);
 
 	// 上传图像缓冲区
 	R_VK_HandleLoadImageList();
@@ -2306,9 +2317,10 @@ void R_VK_SetRenderSize(int w, int h)
  * @param w 宽度
  * @param h 高度
  */
-void R_VK_SetRenderPass(VkRenderPass renderPass, int w, int h)
+void R_VK_SetRenderPass(VKRenderPass_t *renderPass, int w, int h)
 {
-	vk_backend.state.renderPass = renderPass;
+	vk_backend.state.renderPass = renderPass ? renderPass->renderPass : VK_NULL_HANDLE;
+	vk_backend.currentRenderPass = renderPass;
 	R_VK_SetRenderSize(w, h);
 }
 
@@ -2331,7 +2343,7 @@ void R_VK_EndMainRenderPass()
 		if (vk_context.inRenderPass)
 		{
 			VK_EndRenderPass();
-			R_VK_SetRenderPass(VK_NULL_HANDLE, 0, 0);
+			R_VK_SetRenderPass(NULL, 0, 0);
 		}
 	}
 }
@@ -2363,6 +2375,7 @@ static void R_VK_CopyImageBaseInfo(VKImage_t *dstImage, const VKImage_t *srcImag
 	dstImage->usage = srcImage->usage;
 	dstImage->cubeMap = srcImage->cubeMap;
 	dstImage->type = srcImage->type;
+	dstImage->sampleCount = srcImage->sampleCount;
 }
 
 /**
@@ -2452,6 +2465,12 @@ void R_VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, in
 	else
 		VK_BlitColorAttachmentImage(image, x, y, width, height, dstX, dstY, dstWidth, dstHeight, false);
 
+	/*
+	if(flipY)
+	printf("fff %d : %d %d %d %d | %d %d %d %d | %d %d | %d %d %d %d\n", vk_backend.frameCount, x, y, width, height, dstX, dstY + dstHeight, dstWidth, -dstHeight, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight, vk_backend.dynamicState.viewport[0], vk_backend.dynamicState.viewport[1], vk_backend.dynamicState.viewport[2], vk_backend.dynamicState.viewport[3]);
+	else
+	printf("zzz %d : %d %d %d %d | %d %d %d %d | %d %d | %d %d %d %d\n", vk_backend.frameCount, x, y, width, height, dstX, dstY, dstWidth, dstHeight, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight, vk_backend.dynamicState.viewport[0], vk_backend.dynamicState.viewport[1], vk_backend.dynamicState.viewport[2], vk_backend.dynamicState.viewport[3]);
+	*/
 	if(inRenderPass)
 	{
 		VK_BeginRenderPass();
@@ -2482,18 +2501,21 @@ void R_VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int wi
 }
 
 #ifdef _SHADOW_MAPPING
-static VkRenderPass R_VK_CreateShadowMappingRenderPass( int index )
+static VKRenderPass_t * R_VK_CreateShadowMappingRenderPass( int index )
 {
 	//const int index = load ? RST_SHADOW_MAPPING_LOAD : RST_SHADOW_MAPPING_CLEAR;
 	const bool load = index == RST_SHADOW_MAPPING_LOAD;
 
-	VkRenderPass *renderPass;
-	VK_AllocRenderPass(&renderPass);
+	VkRenderPass renderPass;
 
     VkAttachmentDescription attachment;
     VKZERO(attachment);
     //附件
+#if SHADOW_MAPPING_DEPTH_COMPONENT == 32
+    attachment.format = VK_FORMAT_D32_SFLOAT; // 颜色图像格式
+#else
     attachment.format = VK_FORMAT_D24_UNORM_S8_UINT; // 颜色图像格式
+#endif
     attachment.samples = VK_SAMPLE_COUNT_1_BIT; // 采样数
 	attachment.initialLayout = load ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED; // 图像附件初始布局
 
@@ -2547,20 +2569,27 @@ static VkRenderPass R_VK_CreateShadowMappingRenderPass( int index )
     createInfo.subpassCount = 1; // 渲染子通道数量
     createInfo.pSubpasses = &subpassDescription; // 渲染子通道
 
-    VkResult result = vkCreateRenderPass(vk_context.device, &createInfo, VK_GetAllocator(), renderPass);
+    VkResult result = vkCreateRenderPass(vk_context.device, &createInfo, VK_GetAllocator(), &renderPass);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateRenderPass");
-    VKDEBUG_SET_NAME(VK_OBJECT_TYPE_RENDER_PASS, (uint64_t)*renderPass, "shadowMappingRenderPass_%d", index);
+    VKDEBUG_SET_NAME(VK_OBJECT_TYPE_RENDER_PASS, (uint64_t)renderPass, "shadowMappingRenderPass_%d", index);
 
-	return *renderPass;
+	VKRenderPass_t *renderPassRet;
+	VK_AllocRenderPass(&renderPassRet);
+	renderPassRet->renderPass = renderPass;
+	renderPassRet->sampleCount = VK_SAMPLE_COUNT_1_BIT;
+	renderPassRet->colorAttachments = 0;
+	renderPassRet->start = false;
+
+	return renderPassRet;
 }
 #endif
 
-static VkRenderPass R_VK_GetMainRenderPass( int rst )
+static VKRenderPass_t * R_VK_GetMainRenderPass( int rst )
 {
-	return rst == RST_MAIN_LOAD ? vk_context.loadRenderPass : vk_context.renderPass;
+	return rst == RST_MAIN_LOAD ? &vk_context.loadRenderPass : &vk_context.renderPass;
 }
 
-typedef VkRenderPass (* createRenderPass_f)(int rst);
+typedef VKRenderPass_t * (* createRenderPass_f)(int rst);
 
 static createRenderPass_f renderPassLoadFuncs[RST_END] = {
 	&R_VK_GetMainRenderPass, &R_VK_GetMainRenderPass,
@@ -2568,14 +2597,14 @@ static createRenderPass_f renderPassLoadFuncs[RST_END] = {
 };
 static_assert(COUNT_OF(renderPassLoadFuncs) == RST_END, "");
 
-VkRenderPass R_VK_GetRenderPass( int rst )
+VKRenderPass_t * R_VK_GetRenderPass( int rst )
 {
 	assert(rst >= RST_MAIN_CLEAR && rst < RST_END);
 
-	if (VK_NULL_HANDLE != vk_backend.stageRenderPasses[rst])
+	if (vk_backend.stageRenderPasses[rst])
 		return vk_backend.stageRenderPasses[rst];
 
-	VkRenderPass renderPass = renderPassLoadFuncs[rst](rst);
+	VKRenderPass_t *renderPass = renderPassLoadFuncs[rst](rst);
 	vk_backend.stageRenderPasses[rst] = renderPass;
 	return renderPass;
 }

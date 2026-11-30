@@ -316,7 +316,7 @@ void GLimp_AndroidInit(volatile ANativeWindow *w)
 		win = w;
 		ANativeWindow_acquire((ANativeWindow *)win);
 		ANativeWindow_setBuffersGeometry((ANativeWindow *)win, screen_width, screen_height, WINDOW_FORMAT_RGBA_8888);
-		VK_SetWindowNativeID(Sys_GetWindowNativeID());
+		VK_SetInitWindowNativeID(Sys_GetWindowNativeID());
 		VK_RecreateNewSwapchain();
 		Sys_Printf("Re-create new Vulkan swapchain.\n");
 		return;
@@ -354,7 +354,7 @@ void GLimp_AndroidQuit(void)
 	if( USING_VULKAN )
 	{
 		VK_WaitFrameIdle();
-		VK_SetWindowNativeID(NULL);
+		VK_SetInitWindowNativeID(NULL);
 		Sys_Printf("Waiting Vulkan device idle.\n");
 		VK_DestroySwapchainAndSurface();
 	}
@@ -1024,8 +1024,13 @@ bool VKimp_Init(glimpParms_t a)
 	}
 
     VK_PreInit();
-    VK_SetWindowNativeID(Sys_GetWindowNativeID());
-    VK_SetWindowSize(screen_width, screen_height);
+	int multisamples = gl_msaa < 0 ? a.multiSamples : gl_msaa;
+	VKInitParm_t initParm;
+	initParm.windowWidth = screen_width;
+	initParm.windowHeight = screen_height;
+	initParm.nativeWindow = Sys_GetWindowNativeID();
+	initParm.sampleCount = multisamples;
+    VK_SetInitParm(&initParm);
     VK_Init();
     R_VK_Init();
 

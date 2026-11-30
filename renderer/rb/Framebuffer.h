@@ -35,7 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 typedef struct VKRenderFramebufferStage_s
 {
 	VKFramebuffer_t *framebuffer[6];
-	VkRenderPass renderPass;
+	VKRenderPass_t *renderPass;
 } VKRenderFramebufferStage_t;
 
 typedef struct VKRenderFramebuffer_s

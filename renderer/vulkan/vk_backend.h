@@ -97,7 +97,8 @@ typedef struct VKBackEnd_s
 	VKLIST(VKHandle_t) purgeImages[NUM_INFLIGHT_FRAME]; // 延时删除图像列表(实际删除时清空)
 	VKLIST(VKShaderProgram_t *) programs; // 全部渲染管线
 
-	VkRenderPass stageRenderPasses[RST_END];
+	VKRenderPass_t *stageRenderPasses[RST_END];
+	VKRenderPass_t *currentRenderPass;
 
 	bool isMirror;
 	bool initialized; // 是否初始化
@@ -127,6 +128,7 @@ void R_VK_TransformUniform(int dst, int src, void *to, int size);
 void R_VK_TransformUniform1i(int dst, int src, void *to);
 void R_VK_TransformUniform1f(int dst, int src, void *to);
 void R_VK_TransformUniform4f(int dst, int src, void *to);
+void R_VK_TransformUniform2f(int dst, int src, void *to);
 void R_VK_TransformUniformMatrix4f(int dst, int src, void *to);
 
 void R_VK_ProgramUniform4f(int location, float x, float y, float z, float w);
@@ -219,9 +221,9 @@ void R_VK_CmdBindVertexBuffer(VkBuffer pBuffer, VkDeviceSize offset);
 void R_VK_CmdBindVertexBuffers(int bindingCount, const VkBuffer* pBuffers, const VkDeviceSize* pOffsets);
 
 void R_VK_SetRenderSize(int w, int h);
-void R_VK_SetRenderPass(VkRenderPass renderPass, int w, int h);
+void R_VK_SetRenderPass(VKRenderPass_t *renderPass, int w, int h);
 void R_VK_BeginMainRenderPass();
 void R_VK_EndMainRenderPass();
-VkRenderPass R_VK_GetRenderPass( int rst );
+VKRenderPass_t * R_VK_GetRenderPass( int rst );
 
 #endif //_VULKAN_VKBACKEND_H

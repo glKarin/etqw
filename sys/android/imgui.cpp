@@ -26,7 +26,7 @@ static void VKimp_ImGui_Init(void)
     init_info.Queue = vk_context.graphicsQueue.queue;
     init_info.PipelineCache = VK_NULL_HANDLE;
     init_info.DescriptorPool = VK_NULL_HANDLE;
-    init_info.RenderPass = vk_context.renderPass;
+    init_info.RenderPass = vk_context.renderPass.renderPass;
     init_info.Subpass = 0;
     init_info.MinImageCount = 2;
     init_info.ImageCount = vk_context.swapchain.numImages;

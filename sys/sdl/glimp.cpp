@@ -575,7 +575,12 @@ static bool VKimp_Init(glimpParms_t parms) {
     }
 
     VK_PreInit();
-    VK_SetWindowNativeID(Sys_GetWindowNativeID());
+	VKInitParm_t initParm;
+	initParm.windowWidth = 0;
+	initParm.windowHeight = 0;
+	initParm.nativeWindow = Sys_GetWindowNativeID();
+	initParm.sampleCount = parms.multiSamples;
+    VK_SetInitParm(&initParm);
     VK_Init();
     R_VK_Init();
 

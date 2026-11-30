@@ -3,7 +3,7 @@
 
 #include "../tr_local.h"
 
-void R_VK_DepthStencilImageToAttachment(VKImage_t *image, int mask)
+void R_VK_DepthStencilImageToAttachment(VKImage_t *image)
 {
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     if(image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
@@ -12,9 +12,9 @@ void R_VK_DepthStencilImageToAttachment(VKImage_t *image, int mask)
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
     VkImageAspectFlags aspectFlags = 0;
-    if (mask & IA_DEPTH)
+    if (image->type & IA_DEPTH)
         aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
-    if (mask & IA_STENCIL)
+    if (image->type & IA_STENCIL)
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
     VkImageSubresourceRange subresourceRange;
@@ -44,7 +44,7 @@ void R_VK_DepthStencilImageToAttachment(VKImage_t *image, int mask)
     image->layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 }
 
-void R_VK_DepthStencilImageToSampler(VKImage_t *image, int mask)
+void R_VK_DepthStencilImageToSampler(VKImage_t *image)
 {
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     if(image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)
@@ -53,9 +53,9 @@ void R_VK_DepthStencilImageToSampler(VKImage_t *image, int mask)
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
     VkImageAspectFlags aspectFlags = 0;
-    if (mask & IA_DEPTH)
+    if (image->type & IA_DEPTH)
         aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
-    if (mask & IA_STENCIL)
+    if (image->type & IA_STENCIL)
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
     VkImageSubresourceRange subresourceRange;
@@ -94,7 +94,7 @@ void idFramebuffer::Bind_VK()
 	        if (vk_context.inRenderPass)
 	        {
 	            R_VK_EndMainRenderPass();
-	            R_VK_DepthStencilImageToAttachment(vk_framebuffer.image, IA_DEPTH_STENCIL);
+	            R_VK_DepthStencilImageToAttachment(vk_framebuffer.image);
 	        }
 	    }
 	}
@@ -109,7 +109,7 @@ void idFramebuffer::Unbind_VK()
 	        EndRenderPass_VK();
 	        vk_framebuffer.layer = -1;
 
-	        R_VK_DepthStencilImageToSampler(vk_framebuffer.image, IA_DEPTH_STENCIL);
+	        R_VK_DepthStencilImageToSampler(vk_framebuffer.image);
 	    }
 	}
 	R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
@@ -215,7 +215,7 @@ void idFramebuffer::BeginRenderPass_VK()
                 clearValue.color.float32[3] = 1.0f;
             }
 
-            renderPassBeginInfo.renderPass = stage->renderPass;
+            renderPassBeginInfo.renderPass = stage->renderPass->renderPass;
             renderPassBeginInfo.framebuffer = stage->framebuffer[vk_framebuffer.layer]->framebuffer;
 
             renderPassBeginInfo.clearValueCount = 1;
@@ -226,6 +226,7 @@ void idFramebuffer::BeginRenderPass_VK()
             renderPassBeginInfo.renderArea.extent.height = height;
 
             vkCmdBeginRenderPass(vk_context.currentFrameCommandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+			stage->renderPass->start = true;
 
 			R_VK_SetRenderPass(stage->renderPass, width, height);
             vk_framebuffer.renderPassBegin = true;
@@ -243,6 +244,8 @@ void idFramebuffer::EndRenderPass_VK()
         if (vk_framebuffer.renderPassBegin)
         {
             vkCmdEndRenderPass(vk_context.currentFrameCommandBuffer);
+			VKRenderFramebufferStage_t *stage = &vk_framebuffer.framebuffers[vk_framebuffer.stage];
+			stage->renderPass->start = false;
 
             vk_framebuffer.renderPassBegin = false;
         }
@@ -273,7 +276,7 @@ void idFramebuffer::CreateFramebuffer_VK( const idImage* image, int layer )
 
     VK_AllocFramebuffer(&stage->framebuffer[layer]);
 
-    if (VK_NULL_HANDLE == stage->renderPass)
+    if (!stage->renderPass)
     {
         stage->renderPass = R_VK_GetRenderPass(clear ? RST_SHADOW_MAPPING_CLEAR : RST_SHADOW_MAPPING_LOAD);
     }
@@ -282,7 +285,7 @@ void idFramebuffer::CreateFramebuffer_VK( const idImage* image, int layer )
     {
         VkImageView *imageView = &vk_framebuffer.imageView[layer];
         VK_AllocImageView(&imageView);
-        *imageView = VK_CreateImageView(vkImg->image, vkImg->format, VK_IMAGE_VIEW_TYPE_2D, isDepth ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, layer, false);
+        *imageView = VK_CreateImageView(vkImg->image, vkImg->format, VK_IMAGE_VIEW_TYPE_2D, isDepth ? VK_IMAGE_ASPECT_DEPTH_BIT | (vkImg->type & IA_STENCIL ? VK_IMAGE_ASPECT_STENCIL_BIT : 0) : VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, layer, false);
         vk_framebuffer.imageView[layer] = *imageView;
         VKDEBUG_SET_NAME(VK_OBJECT_TYPE_IMAGE_VIEW, (uint64_t)vk_framebuffer.imageView[layer], "framebuffer_%s::image_view_%d", fboName.c_str(), layer);
     }
@@ -292,7 +295,7 @@ void idFramebuffer::CreateFramebuffer_VK( const idImage* image, int layer )
     VkFramebufferCreateInfo createInfo;
     VKZERO(createInfo);
     createInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    createInfo.renderPass = stage->renderPass; // 渲染通道
+    createInfo.renderPass = stage->renderPass->renderPass; // 渲染通道
     createInfo.attachmentCount = 1; // 帧缓冲区附件数量
     createInfo.pAttachments = &attachment; // 帧缓冲区附件
     createInfo.width = width; // 宽度

@@ -18,6 +18,14 @@
 
 #define IDVK_MAX_DESCRIPTOR_POOL_SETS 4096
 
+typedef struct VKInitParm_s
+{
+    int windowWidth;
+    int windowHeight;
+    void *nativeWindow;
+    int sampleCount;
+} VKInitParm_t;
+
 typedef enum VKLayoutSet_s
 {
 	LS_UNIFORM = 0,
@@ -180,6 +188,7 @@ typedef struct VKImage_s
     bool cubeMap; // 类型
 	int currentImageView; // 当前图像视图
 	VKImageAspect_t type; // 图像类型
+	int sampleCount;
 } VKImage_t;
 
 /**
@@ -189,8 +198,18 @@ typedef struct VKFramebuffer_s
 {
     VkFramebuffer framebuffer; // 帧缓冲区句柄
     VKImage_t image; // 颜色图像
-    VKImage_t depthStencilImage; // 深度+模版图像
+	VKImage_t depthStencilImage; // 深度+模版图像
+	VKImage_t msaaImage; // MSAA颜色图像
+	VKImage_t msaaDepthStencilImage; // MSAA深度+模版图像
 } VKFramebuffer_t;
+
+typedef struct VKRenderPass_s
+{
+	VkRenderPass renderPass;
+	VkSampleCountFlagBits sampleCount;
+	int colorAttachments;
+	bool start;
+} VKRenderPass_t;
 
 /**
  * Vulkan交换链
@@ -293,8 +312,8 @@ typedef struct VKContext_s
     VKQueue_t transferQueue; // 传输队列
     VKQueue_t presentQueue; // 回显队列
 
-    VkRenderPass renderPass; // 主渲染通道, 目标是交换链的帧缓冲区
-    VkRenderPass loadRenderPass; // 主渲染通道, 目标是交换链的帧缓冲区(与renderPass兼容, 渲染管线可互用)
+    VKRenderPass_t renderPass; // 主渲染通道, 目标是交换链的帧缓冲区
+    VKRenderPass_t loadRenderPass; // 主渲染通道, 目标是交换链的帧缓冲区(与renderPass兼容, 渲染管线可互用)
     VKSwapchain_t swapchain; // 交换链
     uint32_t frameIndex; // 当前帧索引
 
@@ -302,6 +321,7 @@ typedef struct VKContext_s
 	bool inRenderPass; // 当前帧渲染通道是否开始
 	bool inRenderFrame; // 当前是否在帧begin和end之间
 	int renderPassStage; // 当前渲染通道阶段
+	VkSampleCountFlagBits multiSample; // 多采样数量
 	
     VkSemaphore imageAvailableSemaphores[NUM_INFLIGHT_FRAME]; // 交换链回显图像同步的信号量
     VkSemaphore renderFinishedSemaphores[NUM_INFLIGHT_FRAME]; // 当前帧队列渲染完成同步的信号量
@@ -324,7 +344,7 @@ typedef struct VKContext_s
 	VKLIST(VkImageView) imageViews; // 图像采样器列表(只能追加, 不能删除, 由上下文在销毁时清理)
 	VKLIST(VkFence) fences; // 同步栅栏列表(只能追加, 不能删除, 由上下文在销毁时清理)
 	VKPTRLIST(VKCommandPool_t) commandPools; // 命令池列表(只能追加, 不能删除, 由上下文在销毁时清理)
-	VKLIST(VkRenderPass) renderPasses; // 渲染通道列表(只能追加, 不能删除, 由上下文在销毁时清理)
+	VKPTRLIST(VKRenderPass_t) renderPasses; // 渲染通道列表(只能追加, 不能删除, 由上下文在销毁时清理)
 
 	VKPTRLIST(VKFramebuffer_t) framebuffers; // 帧缓冲区列表(只能追加, 不能删除, 由上下文在销毁时清理)
 
@@ -338,8 +358,8 @@ void VK_PreInit();
 void VK_Init();
 void VK_Destroy();
 VkAllocationCallbacks * VK_GetAllocator();
-void VK_SetWindowNativeID(void *window);
-void VK_SetWindowSize(int width, int height);
+void VK_SetInitWindowNativeID(void *window);
+void VK_SetInitParm(const VKInitParm_t *parm);
 
 // Frame
 int VK_BeginFrame();
@@ -361,7 +381,8 @@ void VK_WaitFence(VkFence fence);
 void VK_WaitFrameFence();
 bool VK_IsExtensionSupported(const char *name);
 void VK_WaitFrameIdle();
-VkRenderPass VK_GetCurrentRenderPass();
+VKRenderPass_t * VK_GetCurrentRenderPass();
+int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features);
 
 // debug
 void VK_SetObjectName(int objType, uint64_t handle, const char* name);
@@ -375,7 +396,7 @@ VKHandle_t VK_AllocSampler(VkSampler **sampler);
 VKHandle_t VK_AllocImageView(VkImageView **imageView);
 VKHandle_t VK_AllocBuffer(VKBuffer_t **buffer);
 VKHandle_t VK_AllocImage(VKImage_t **image);
-VKHandle_t VK_AllocRenderPass(VkRenderPass **renderPass);
+VKHandle_t VK_AllocRenderPass(VKRenderPass_t **renderPass);
 VKHandle_t VK_AllocFramebuffer(VKFramebuffer_t **framebuffer);
 VKHandle_t VK_AllocQueryPool(VKQueryPool_t **queryPool);
 VKHandle_t VK_AllocShader(VkShaderModule **shaderModule);
@@ -403,7 +424,7 @@ void VK_MoveImage(VKHandle_t a, VKHandle_t b);
 
 // Create
 void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence);
-void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format, bool cubeMap, int layers, int mipmaps, int usage);
+void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format, bool cubeMap, int layers, int mipmaps, int usage, int msaa, bool initToLayout);
 void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool flush);
 void VK_CreateVertexBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush);
 void VK_CreateIndexBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush);
