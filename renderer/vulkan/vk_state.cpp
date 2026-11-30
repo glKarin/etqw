@@ -23,6 +23,11 @@ int R_VK_MakeVertexInputAttributes(globalState_t mask, uint32_t binding, VkVerte
 			vertexInputAttributeDescriptions[res].format = VK_FORMAT_R32G32B32A32_SFLOAT;
 			vertexInputAttributeDescriptions[res].offset = DRAWVERT_OFFSET(shadowCache_t, xyz);
 		}
+    	else if (mask & VIA_VERTEX2_BIT)
+    	{
+    		vertexInputAttributeDescriptions[res].format = VK_FORMAT_R32G32_SFLOAT;
+			vertexInputAttributeDescriptions[res].offset = DRAWVERT_OFFSET(idDrawVert, xyz);
+    	}
     	else
 		{
 			vertexInputAttributeDescriptions[res].format = VK_FORMAT_R32G32B32_SFLOAT;

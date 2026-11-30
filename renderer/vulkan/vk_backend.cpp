@@ -591,7 +591,7 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
     vertexInputBindingDescription.binding = 0;
 	if(program->vertexInputAttribute & VIA_VERTEX4_BIT)
 		vertexInputBindingDescription.stride = sizeof(shadowCache_t);
-	else
+	else // VIA_VERTEX2_BIT
 		vertexInputBindingDescription.stride = sizeof(idDrawVert);
     vertexInputBindingDescription.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
