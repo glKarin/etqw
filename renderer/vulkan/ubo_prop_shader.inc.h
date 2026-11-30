@@ -1,5 +1,5 @@
-#if !defined(UBO_VERTEX_PROC_BEGIN) || !defined(UBO_FRAGMENT_PROC_BEGIN) || !defined(UBO_VERTEX_PROC_END) || !defined(UBO_FRAGMENT_PROC_END) || !defined(UBO_MAT4_PROC) || !defined(UBO_FLOAT_PROC) || !defined(UBO_VEC4_PROC) || !defined(UBO_INT_N_PROC) || !defined(UBO_VEC4_N_PROC) || !defined(UBO_MAT4_N_PROC)
-#error "you must define UBO_VERTEX_PROC_BEGIN/UBO_FRAGMENT_PROC_BEGIN/UBO_VERTEX_PROC_END/UBO_FRAGMENT_PROC_END/UBO_MAT4_PROC/UBO_FLOAT_PROC/UBO_VEC4_PROC/UBO_INT_N_PROC/UBO_VEC4_N_PROC/UBO_MAT4_N_PROC before including this file"
+#if !defined(UBO_VERTEX_PROC_BEGIN) || !defined(UBO_FRAGMENT_PROC_BEGIN) || !defined(UBO_VERTEX_PROC_END) || !defined(UBO_FRAGMENT_PROC_END) || !defined(UBO_MAT4_PROC) || !defined(UBO_FLOAT_PROC) || !defined(UBO_VEC4_PROC) || !defined(UBO_INT_N_PROC) || !defined(UBO_VEC4_N_PROC) || !defined(UBO_MAT4_N_PROC) || !defined(UBO_VEC2_PROC)
+#error "you must define UBO_VERTEX_PROC_BEGIN/UBO_FRAGMENT_PROC_BEGIN/UBO_VERTEX_PROC_END/UBO_FRAGMENT_PROC_END/UBO_MAT4_PROC/UBO_FLOAT_PROC/UBO_VEC4_PROC/UBO_INT_N_PROC/UBO_VEC4_N_PROC/UBO_MAT4_N_PROC/UBO_VEC2_PROC before including this file"
 #endif
 
 
@@ -506,6 +506,61 @@ UBO_FRAGMENT_PROC_BEGIN(enviroSuit)
 UBO_FRAGMENT_PROC_END(enviroSuit)
 
 
+#ifdef _RAVEN
+
+UBO_VERTEX_PROC_BEGIN(sniperstretch2)
+	UBO_MAT4_PROC(modelViewProjectionMatrix);
+	UBO_VEC2_PROC(textureScale);
+UBO_VERTEX_PROC_END(sniperstretch2)
+
+UBO_FRAGMENT_PROC_BEGIN(sniperstretch2)
+	UBO_VEC2_PROC(textureScale);
+	UBO_VEC2_PROC(textureHalfScale);
+	UBO_VEC4_PROC(backgroundColor);
+UBO_FRAGMENT_PROC_END(sniperstretch2)
+
+
+UBO_VERTEX_PROC_BEGIN(displacement)
+	UBO_MAT4_PROC(modelViewProjectionMatrix);
+	UBO_VEC4_PROC(glColor);
+UBO_VERTEX_PROC_END(displacement)
+
+UBO_FRAGMENT_PROC_BEGIN(displacement)
+	UBO_FLOAT_PROC(scrollX);
+	UBO_FLOAT_PROC(scrollY);
+	UBO_FLOAT_PROC(sizeX);
+	UBO_FLOAT_PROC(sizeY);
+	UBO_FLOAT_PROC(texCoordSize);
+UBO_FRAGMENT_PROC_END(displacement)
+
+
+UBO_VERTEX_PROC_BEGIN(displacementcube)
+	UBO_MAT4_PROC(modelViewProjectionMatrix);
+	UBO_VEC4_PROC(EyeVector);
+	UBO_VEC4_PROC(glColor);
+	UBO_FLOAT_PROC(scrollX);
+	UBO_FLOAT_PROC(scrollY);
+	UBO_FLOAT_PROC(sizeX);
+	UBO_FLOAT_PROC(sizeY);
+UBO_VERTEX_PROC_END(displacementcube)
+
+UBO_FRAGMENT_PROC_BEGIN(displacementcube)
+	UBO_FLOAT_PROC(scrollX);
+	UBO_FLOAT_PROC(scrollY);
+	UBO_FLOAT_PROC(sizeX);
+	UBO_FLOAT_PROC(sizeY);
+	UBO_FLOAT_PROC(texCoordSize);
+UBO_FRAGMENT_PROC_END(displacementcube)
+
+
+UBO_VERTEX_PROC_BEGIN(multiplyblend)
+	UBO_MAT4_PROC(modelViewProjectionMatrix);
+	UBO_VEC4_PROC(glColor);
+UBO_VERTEX_PROC_END(multiplyblend)
+
+#endif
+
+
 #ifdef _HUMANHEAD
 
 UBO_VERTEX_PROC_BEGIN(liquid)
@@ -603,3 +658,4 @@ UBO_FRAGMENT_PROC_END(screenprocess)
 #undef UBO_INT_N_PROC
 #undef UBO_VEC4_N_PROC
 #undef UBO_MAT4_N_PROC
+#undef UBO_VEC2_PROC

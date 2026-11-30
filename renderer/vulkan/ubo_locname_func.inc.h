@@ -8,6 +8,7 @@
 #define UBO_FRAGMENT_PROC_END(x)
 #define UBO_MAT4_PROC(X)
 #define UBO_VEC4_PROC(X)
+#define UBO_VEC2_PROC(X)
 #define UBO_FLOAT_PROC(X)
 #define UBO_INT_N_PROC(X, N)
 #define UBO_VEC4_N_PROC(X, N)
@@ -21,8 +22,8 @@ typedef int (*VKGetUniformOffsetByName_f)(const char *name, int index);
 
 #if 1
 #define UBOX_LOC_NAME_PROC_ALIAS(stage, alias, original) \
-    ID_INLINE void R_VK_GetUniformOffsetByName_##stage##_##alias(const char *name, int index) { \
-        R_VK_GetUniformOffsetByName_##stage##_##original(name, index); \
+    ID_INLINE int R_VK_GetUniformOffsetByName_##stage##_##alias(const char *name, int index) { \
+        return R_VK_GetUniformOffsetByName_##stage##_##original(name, index); \
     }
 #else
 #define UBOX_LOC_NAME_PROC_ALIAS(stage, alias, original) static const VKGetUniformOffsetByName_f R_VK_GetUniformOffsetByName_##stage##_##alias = &R_VK_GetUniformOffsetByName_##stage##_##original;

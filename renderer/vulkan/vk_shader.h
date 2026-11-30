@@ -43,6 +43,8 @@ typedef struct VKShaderProgram_t
 	VKClearUniformState_f clearUniformState_fragment;
 	VKCheckUniformState_f checkUniformState_vertex;
 	VKCheckUniformState_f checkUniformState_fragment;
+	VKGetUniformOffsetByName_f getUniformOffsetByName_vertex;
+	VKGetUniformOffsetByName_f getUniformOffsetByName_fragment;
     VKGlobalUniformObjectLocation_t uboLocation_vertex; // 数据脏检
     VKGlobalUniformObjectLocation_t uboLocation_fragment; // 数据脏检
 

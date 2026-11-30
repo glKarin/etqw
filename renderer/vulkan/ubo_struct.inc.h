@@ -20,6 +20,7 @@
 #define UBO_FRAGMENT_PROC_END end_layout_binding_1_uniform
 #define UBO_MAT4_PROC(X) mat4 X
 #define UBO_VEC4_PROC(X) vec4 X
+#define UBO_VEC2_PROC(X) vec2 X
 #define UBO_FLOAT_PROC(X) float X
 #define UBO_INT_N_PROC(X, N) int X##N
 #define UBO_VEC4_N_PROC(X, N) vec4 X##N

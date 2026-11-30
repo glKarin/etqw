@@ -592,6 +592,7 @@ static int RB_VK_LoadShaderProgram(
 
 typedef struct VKShaderProp_t
 {
+	const char *name;
 	int type;
 	int uboSize_vertex;
 	int uboSize_fragment;
@@ -603,40 +604,45 @@ typedef struct VKShaderProp_t
 	VKCheckUniformState_f checkUniformState_fragment;
 	VKGetProgramLocation_f getUniformLocation_vertex;
 	VKGetProgramLocation_f getUniformLocation_fragment;
+	VKGetUniformOffsetByName_f getUniformOffsetByName_vertex;
+	VKGetUniformOffsetByName_f getUniformOffsetByName_fragment;
     globalState_t vertexInputAttribute;
 	int numTextureUnits;
     int textureTypes[VKBINDING_MAX_TRXTURE_UNITS];
 } VKShaderProp_t;
 
 #define SHADER_PROGRAM_PROP_DECL(nameVal, type, attrs, texUnits, ...) { \
-	type, \
+	#nameVal, type, \
 	sizeof(VERTEX_UBO_DEFINE(nameVal)), sizeof(FRAGMENT_UBO_DEFINE(nameVal)), \
 	&UBO0_TRANSFORM_NAME(nameVal), &UBO1_TRANSFORM_NAME(nameVal), \
 	&UBO0_CLEAR_NAME(nameVal), &UBO1_CLEAR_NAME(nameVal), \
 	&UBO0_CHECK_NAME(nameVal), &UBO1_CHECK_NAME(nameVal), \
 	&UBO0_LOCATION_NAME(nameVal), &UBO1_LOCATION_NAME(nameVal), \
+	&UBO0_LOC_NAME_NAME(nameVal), &UBO1_LOC_NAME_NAME(nameVal), \
 	attrs, texUnits, \
 	{ __VA_ARGS__ } \
 },
 
 #define SHADER_PROGRAM_VERTEX_PROP_DECL(nameVal, type, attrs, texUnits, ...) { \
-	type, \
+	#nameVal, type, \
 	sizeof(VERTEX_UBO_DEFINE(nameVal)), 0, \
 	&UBO0_TRANSFORM_NAME(nameVal), NULL, \
 	&UBO0_CLEAR_NAME(nameVal), NULL, \
 	&UBO0_CHECK_NAME(nameVal), NULL, \
 	&UBO0_LOCATION_NAME(nameVal), &UBOX_LOCATION_NAME_ALL_CLEAR, \
+	&UBO0_LOC_NAME_NAME(nameVal), NULL, \
 	 attrs, texUnits,\
 	{ __VA_ARGS__ } \
 },
 
 #define SHADER_PROGRAM_FRAGMENT_PROP_DECL(nameVal, type, attrs, texUnits, ...) { \
-	type, \
+	#nameVal, type, \
 	0, sizeof(FRAGMENT_UBO_DEFINE(nameVal)), \
 	NULL, &UBO1_TRANSFORM_NAME(nameVal), \
 	NULL, &UBO1_CLEAR_NAME(nameVal), \
 	NULL, &UBO1_CHECK_NAME(nameVal), \
 	&UBOX_LOCATION_NAME_ALL_CLEAR, &UBO1_LOCATION_NAME(nameVal), \
+	NULL, &UBO1_LOC_NAME_NAME(nameVal), \
 	attrs, texUnits, \
 	{ __VA_ARGS__ } \
 },
@@ -818,6 +824,21 @@ static const VKShaderProp_t shaderProps[] = {
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
 		2, TUT_2D, TUT_2D)
 
+#ifdef _RAVEN
+	SHADER_PROGRAM_PROP_DECL(displacement, -1,
+		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
+		2, TUT_2D, TUT_2D)
+	SHADER_PROGRAM_PROP_DECL(displacementcube, -1,
+		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_NORMAL_BIT,
+		3, TUT_CUBEMAP, TUT_2D, TUT_2D)
+	SHADER_PROGRAM_VERTEX_PROP_DECL(multiplyblend, -1,
+		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
+		1, TUT_2D)
+	SHADER_PROGRAM_PROP_DECL(sniperstretch2, -1,
+		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
+		2, TUT_2D, TUT_2D)
+#endif
+
 #ifdef _HUMANHEAD
 	SHADER_PROGRAM_PROP_DECL(screeneffect, SHADER_SCREENEFFECT,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_COLOR_BIT,
@@ -848,6 +869,17 @@ static const VKShaderProp_t * RB_VK_FindShaderProp(int type)
 	return NULL;
 }
 
+static const VKShaderProp_t * RB_VK_FindShaderProp(const char *name)
+{
+	const VKShaderProp_t *ptr = &shaderProps[0];
+	for (int i = 0; i < COUNT_OF(shaderProps); i++, ptr++)
+	{
+		if (strcmp(ptr->name, name) == 0)
+			return ptr;
+	}
+	return NULL;
+}
+
 static void RB_VK_CreatePipelineLayoutFromShaderProp(VKShaderProgram_t *program, const VKShaderProp_t *prop, const char *name, int type, VKHandle_t vertexShaderHandle, VKHandle_t fragmentShaderHandle, VkShaderModule vertexShader, VkShaderModule fragmentShader)
 {
 	VKPTRZERO(program);
@@ -861,6 +893,8 @@ static void RB_VK_CreatePipelineLayoutFromShaderProp(VKShaderProgram_t *program,
 	program->clearUniformState_fragment = prop->clearUniformState_fragment;
 	program->checkUniformState_vertex = prop->checkUniformState_vertex;
 	program->checkUniformState_fragment = prop->checkUniformState_fragment;
+	program->getUniformOffsetByName_vertex = prop->getUniformOffsetByName_vertex;
+	program->getUniformOffsetByName_fragment = prop->getUniformOffsetByName_fragment;
 	program->numTextureUnits = prop->numTextureUnits;
 	program->numUBO = 0;
 	if (program->ubo_vertex) program->numUBO++;
@@ -887,7 +921,14 @@ static void RB_VK_InitShaderProgram(shaderProgram_t *shader, VKHandle_t vertexSh
 {
 	const VKShaderProp_t *prop = RB_VK_FindShaderProp(shader->type);
 	if (!prop)
+	{
+#ifdef _RAVEN
+		const char *fullName = strrchr(shader->name, '/');
+		prop = RB_VK_FindShaderProp(fullName + 1);
+		if(!prop)
+#endif
 		return;
+	}
 
 	shader->vk_shader = (VKShaderProgram_t *)VKMALLOC(sizeof(*shader->vk_shader), shader->name);
 	RB_VK_CreatePipelineLayoutFromShaderProp(shader->vk_shader, prop, shader->name, shader->type, vertexShaderHandle, fragmentShaderHandle, vertexShader, fragmentShader);

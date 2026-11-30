@@ -58,6 +58,7 @@
     UBO_VEC2(textureScale);
     UBO_VEC2(textureHalfScale);
     UBO_VEC4(backgroundColor);
+    UBO_VEC4(EyeVector);
     UBO_FLOAT(scrollX);
     UBO_FLOAT(scrollY);
     UBO_FLOAT(sizeX);
