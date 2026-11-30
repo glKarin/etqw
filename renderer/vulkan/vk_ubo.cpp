@@ -104,4 +104,6 @@ int R_VK_GetGlobalUBOOffset(const char *name, int index)
 
 #include "ubo_check.inc.h"
 
+#if 0
 #include "ubo_locname.inc.h"
+#endif

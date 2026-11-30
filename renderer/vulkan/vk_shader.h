@@ -4,6 +4,7 @@
 #define VKBINDING_TRXTURES_START LB_SAMPLER_1 // 着色器纹理绑定的偏移(1顶点着色器Uniform + 1片段着色器Uniform)
 
 #define VKBINDING_TRXTURES_SLOT(x) (VKBINDING_TRXTURES_START + (x))
+#define VKBINDING_TRXTURES_INDEX(x) ((x) - VKBINDING_TRXTURES_START)
 #define VKBINDING_NUM LB_TOTAL // 全部着色器绑定数
 
 typedef struct VKShaderProgram_t
@@ -38,19 +39,25 @@ typedef struct VKShaderProgram_t
 
     // 用于数据脏检
     uint32_t frameCount; // 帧数
-    VKGlobalUniformObjectState_t uboState; // 数据脏检
-	VKClearUniformState_f clearUniformState_vertex;
-	VKClearUniformState_f clearUniformState_fragment;
-	VKCheckUniformState_f checkUniformState_vertex;
-	VKCheckUniformState_f checkUniformState_fragment;
-	VKGetUniformOffsetByName_f getUniformOffsetByName_vertex;
-	VKGetUniformOffsetByName_f getUniformOffsetByName_fragment;
-    VKGlobalUniformObjectLocation_t uboLocation_vertex; // 数据脏检
-    VKGlobalUniformObjectLocation_t uboLocation_fragment; // 数据脏检
+	// 1. 使用全局UBO时:
+	VKGlobalUniformObjectState_t uboState; // 着色器程序本地数据状态(用于脏检)
+	// 拷贝数据函数: 可能为NULL
+	VKCopyUniform_f copyUniform_vertex; // CPU端从全局Uniform内存复制到此顶点着色器内存
+	VKCopyUniform_f copyUniform_fragment; // CPU端从全局Uniform内存复制到此片段着色器内存
 
-    // 拷贝数据函数: 可能为NULL
-    VKCopyUniform_f copyUniform_vertex; // CPU端从全局Uniform内存复制到此顶点着色器内存
-    VKCopyUniform_f copyUniform_fragment; // CPU端从全局Uniform内存复制到此片段着色器内存
+	// 2. 直接使用着色器本地UBO时
+	VKClearUniformState_f clearUniformState_vertex; // 清除顶点着色器本地数据脏状态
+	VKClearUniformState_f clearUniformState_fragment; // 清除片段着色器本地数据脏状态
+	VKCheckUniformState_f checkUniformState_vertex; // 检查顶点着色器本地数据是否脏
+	VKCheckUniformState_f checkUniformState_fragment; // 检查片段着色器本地数据是否脏
+	VKGlobalUniformObjectLocation_t uboLocation_vertex; // 顶点着色器本地UBO属性内存偏移
+	VKGlobalUniformObjectLocation_t uboLocation_fragment; // 片段着色器本地UBO属性内存偏移
+
+	// VKGetUniformOffsetByName_f getUniformOffsetByName_vertex;
+	// VKGetUniformOffsetByName_f getUniformOffsetByName_fragment;
+#ifdef _RAVEN
+	unsigned int textureNames[VKBINDING_MAX_TRXTURE_UNITS]; // 绑定的纹理图像的名称摘要
+#endif
 
     // 如果数据未脏, 则使用旧的缓冲区
     VKBufferMap_t uniformBuffer_vertex; // 顶点着色器当前引用的Uniform缓冲区映射

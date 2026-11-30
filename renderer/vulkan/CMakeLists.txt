@@ -12,6 +12,6 @@ set(CMAKE_CXX_STANDARD "11")
 
 add_library(idtech4_vkglsl STATIC vk_glsl.cpp)
 
-target_link_libraries(idtech4_vkglsl "${GLSLANG_TARGET_PREFIX}glslang" "${GLSLANG_TARGET_PREFIX}SPIRV")
+target_link_libraries(idtech4_vkglsl "${GLSLANG_TARGET_PREFIX}glslang" "${GLSLANG_TARGET_PREFIX}SPIRV" "${GLSLANG_TARGET_PREFIX}spirv-cross-core")
 
 target_include_directories(idtech4_vkglsl PRIVATE ${GLSLANG_PATH})

@@ -1,8 +1,13 @@
 #include "vk_glsl.h"
 
+#include "vk_container.h"
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Include/ResourceLimits.h"
 #include "SPIRV/GlslangToSpv.h"
+#include "SPIRV-Cross/spirv_cross.hpp"
+
+#include <algorithm>
+#include <map>
 
 #define MAX_OSPATH 1024
 
@@ -297,6 +302,155 @@ static void VK_GLSL_InitCompiler()
 	}
 }
 
+static void VK_GLSL_FreeSpirvBinding(VKSpirvBinding_t *binding)
+{
+	if (binding->type == ST_UNIFORM && binding->uniformBlock.members)
+		free(binding->uniformBlock.members);
+}
+
+static void VK_GLSL_FreeSpirvSet(VKSpirvSet_t *set)
+{
+	for (int i = 0; i < set->count; i++)
+		VK_GLSL_FreeSpirvBinding(&set->bindings[i]);
+	free(set->bindings);
+}
+
+static void VK_GLSL_FreeSpirvSets(VKSpirvSet_t *sets, int count)
+{
+	for(int i = 0; i < count; i++)
+		VK_GLSL_FreeSpirvSet(&sets[i]);
+	free(sets);
+}
+
+void VK_GLSL_FreeSpirvResource(VKSpirvResource_t *set)
+{
+	VK_GLSL_FreeSpirvSets(set->sets, set->count);
+}
+
+static void VK_GLSL_SortResources(SPIRV_CROSS_NAMESPACE::SmallVector<SPIRV_CROSS_NAMESPACE::Resource> &resources, SPIRV_CROSS_NAMESPACE::Compiler &compiler)
+{
+	std::sort(resources.begin(), resources.end(),
+	          [&compiler](const SPIRV_CROSS_NAMESPACE::Resource& a, const SPIRV_CROSS_NAMESPACE::Resource& b) -> bool
+	          {
+		          auto set_a = compiler.get_decoration(a.id, SPIRV_CROSS_NAMESPACE::DecorationDescriptorSet);
+		          auto set_b = compiler.get_decoration(b.id, SPIRV_CROSS_NAMESPACE::DecorationDescriptorSet);
+		          if (set_a == set_b)
+		          {
+			          auto binding_a = compiler.get_decoration(a.id, SPIRV_CROSS_NAMESPACE::DecorationBinding);
+			          auto binding_b = compiler.get_decoration(b.id, SPIRV_CROSS_NAMESPACE::DecorationBinding);
+			          return binding_a < binding_b;
+		          }
+		          else
+		          {
+			          return set_a < set_b;
+		          }
+	          });
+}
+
+int VK_GLSL_GetSpirvSamplers(const uint32_t *data, int length, char ***ret)
+{
+	SPIRV_CROSS_NAMESPACE::Compiler compiler(data, length);
+	auto resources = compiler.get_shader_resources();
+	if(resources.sampled_images.size() == 0)
+		return 0;
+
+	if(ret)
+	{
+		VK_GLSL_SortResources(resources.sampled_images, compiler);
+
+		*ret = (char **)VKMALLOCT(sizeof(char *) * resources.sampled_images.size(), VK_GLSL_GetSpirvSamplers);
+
+		char **ptr = &(*ret)[0];
+		for(auto &sampler : resources.sampled_images)
+		{
+			*ptr++ = strdup(sampler.name.c_str());
+		}
+	}
+
+	return (int)resources.sampled_images.size();
+}
+
+void VK_GLSL_GetSpirvResources(const uint32_t *data, int length, VKSpirvResource_t *ret)
+{
+	SPIRV_CROSS_NAMESPACE::Compiler compiler(data, length);
+	auto resources = compiler.get_shader_resources();
+
+	VK_GLSL_SortResources(resources.sampled_images, compiler);
+	VK_GLSL_SortResources(resources.uniform_buffers, compiler);
+
+	std::map<uint32_t, std::map<uint32_t, VKSpirvBinding_t>> map;
+
+	for (const auto &sampled_image : resources.sampled_images)
+	{
+		auto setNum = compiler.get_decoration(sampled_image.id, SPIRV_CROSS_NAMESPACE::DecorationDescriptorSet);
+
+		auto &set = map[setNum];
+		auto bindingNum = compiler.get_decoration(sampled_image.id, SPIRV_CROSS_NAMESPACE::DecorationBinding);
+
+		VKSpirvBinding_t binding = {};
+		binding.type = ST_SAMPLER;
+		binding.sampler.set = (int)setNum;
+		binding.sampler.binding = (int)bindingNum;
+		strncpy(binding.sampler.name, sampled_image.name.c_str(), sizeof(binding.sampler.name) - 1);
+		set[bindingNum] = binding;
+	}
+
+	for (const auto &uniform_buffer : resources.uniform_buffers)
+	{
+		auto setNum = compiler.get_decoration(uniform_buffer.id, SPIRV_CROSS_NAMESPACE::DecorationDescriptorSet);
+
+		auto &set = map[setNum];
+		auto bindingNum = compiler.get_decoration(uniform_buffer.id, SPIRV_CROSS_NAMESPACE::DecorationBinding);
+
+		VKSpirvBinding_t binding = {};
+		binding.type = ST_UNIFORM;
+		binding.uniformBlock.set = (int)setNum;
+		binding.uniformBlock.binding = (int)bindingNum;
+		binding.uniformBlock.size = 0;
+		strncpy(binding.uniformBlock.name, uniform_buffer.name.c_str(), sizeof(binding.uniformBlock.name) - 1);
+		set[bindingNum] = binding;
+
+#if 0 // has optmized
+		auto &type = compiler.get_type(uniform_buffer.type_id);
+		if (!type.member_types.empty())
+		{
+			binding.uniformBlock.numMembers = (int)type.member_types.size();
+			binding.uniformBlock.members = (VKSpirvName_t *)VKMALLOCT(sizeof(*binding.uniformBlock.members) * binding.uniformBlock.numMembers, VK_GLSL_GetSpirvResources);
+			for (int i = 0; i < type.member_types.size(); i++)
+			{
+				auto &name = compiler.get_member_name(uniform_buffer.type_id, i);
+				strncpy(binding.uniformBlock.members[i], name.c_str(), sizeof(binding.uniformBlock.members[i]) - 1);
+			}
+		}
+#endif
+	}
+
+	VKPTRZERO(ret);
+	if (map.empty())
+		return;
+
+	ret->count = (int)map.size();
+	ret->sets = (VKSpirvSet_t *)VKMALLOCT(sizeof(*ret->sets) * ret->count, VK_GLSL_GetSpirvResources);
+	VKPTRNZERO(ret->sets, ret->count);
+
+	int i = 0;
+	for (const auto &value : map)
+	{
+		VKSpirvSet_t *set = &ret->sets[i++];
+		set->set = (int)value.first;
+		set->count = (int)value.second.size();
+		if (set->count > 0)
+		{
+			set->bindings = (VKSpirvBinding_t *)VKMALLOCT(sizeof(*set->bindings) * set->count, VK_GLSL_GetSpirvResources);
+			int m = 0;
+			for (const auto &binding : value.second)
+			{
+				set->bindings[m++] = binding.second;
+			}
+		}
+	}
+}
+
 static void * VK_GLSL_AllocSource(int size)
 {
 	return VKMALLOCT( size, VK_GLSL_AllocSource );
@@ -481,6 +635,18 @@ int VK_GLSL_CompileSPIRV( const char* filename, const char* dataGLSL, const int 
 void VK_GLSL_FreeSource(void* spirvBuffer)
 {
 	VKFREE( spirvBuffer );
+#ifdef _VULKAN_MEM_H
+	//VK_ListMemory(true);
+#endif
+}
+
+void VK_GLSL_FreeStrings(char **arr, int num)
+{
+	for(int i = 0; i < num; i++)
+	{
+		VKFREE( arr[i] );
+	}
+	VKFREE(arr);
 #ifdef _VULKAN_MEM_H
 	//VK_ListMemory(true);
 #endif

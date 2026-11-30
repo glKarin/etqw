@@ -148,6 +148,7 @@ int R_VK_GetGlobalUBOOffset(const char *name, int index);
 #include "ubo_check_func.inc.h"
 
 
+#if 0
 // Function of get uniform offset by name
 #define UBOX_LOC_NAME_NAME(stage, T) R_VK_GetUniformOffsetByName_##stage##_##T
 #define UBO0_LOC_NAME_NAME(T) UBOX_LOC_NAME_NAME(vertex, T)
@@ -158,6 +159,7 @@ int R_VK_GetGlobalUBOOffset(const char *name, int index);
 #define UBO1_LOC_NAME_DEFINE(T) UBOX_LOC_NAME_DEFINE(fragment, T)
 
 #include "ubo_locname_func.inc.h"
+#endif
 
 
 #endif //_VULKAN_VKUBO_H

@@ -16,7 +16,7 @@
 	}
 	//printf(#name ": %d\n", UBO_GLOBAL_LOC_NAME_VAL(name));
 
-#define UBO_GET_SHADER_OFFSET_BY_NAME_N(x, n)  \
+#define UBO_GET_SHADER_OFFSET_BY_NAME_N(x, n) \
 	{ \
 		char temp[128]; \
 		snprintf(temp, sizeof(temp), #x "%d", index); \
