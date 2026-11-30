@@ -1068,7 +1068,11 @@ doom set test blah + map test
 ============================================================================
 */
 
+#if 1 //karin: increment command lines
+#define		MAX_CONSOLE_LINES	64
+#else
 #define		MAX_CONSOLE_LINES	32
+#endif
 int			com_numConsoleLines;
 idCmdArgs	com_consoleLines[MAX_CONSOLE_LINES];
 
