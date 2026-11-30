@@ -23,7 +23,7 @@ GLSL_SHADER const char VK_SCREENEFFECT_VERT[] =
 "    gl_Position = u_modelViewProjectionMatrix * attr_Vertex;\n"
 "\n"
 "    var_TexCoord = attr_TexCoord;\n"
-"    var_Color = attr_Color / 255.0;\n"
+"    var_Color = attr_Color;\n"
 "}\n"
 ;
 

@@ -9,6 +9,10 @@
 
 #include "shader_debug_vk.h"
 
+#ifdef _RAVEN
+#include "shader_quake4_vk.h"
+#endif
+
 #ifdef _HUMANHEAD
-#include "shader300/shader_prey_300.h"
+#include "shader_prey_vk.h"
 #endif
