@@ -737,7 +737,7 @@ void idImage::GenerateImage_VK(const byte *pic, int width, int height,
 		R_StaticFree(scaledBuffer);
 	}
 
-	VK_CreateImage(vk_image, baseWidth, baseHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, miplevel + 1, IU_SAMPLER);
+	VK_CreateImage(vk_image, baseWidth, baseHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, miplevel + 1, IU_SAMPLER, 0, false);
 	SetDebugInfo_VK(false);
 	VkSampler sampler = R_VK_GetSampler(filter, repeat, false, vk_image->mipLevels - 1);
 	vk_image->sampler = sampler;
@@ -864,7 +864,7 @@ void idImage::GenerateCubeImage_VK(const byte *pic[6], int size,
 		miplevel++;
 	}
 
-	VK_CreateImage(vk_image, baseWidth, baseHeight, VK_FORMAT_R8G8B8A8_UNORM, true, 1, miplevel, IU_SAMPLER);
+	VK_CreateImage(vk_image, baseWidth, baseHeight, VK_FORMAT_R8G8B8A8_UNORM, true, 1, miplevel, IU_SAMPLER, 0, false);
 	SetDebugInfo_VK(false);
 	VkSampler sampler = R_VK_GetSampler(filter, TR_REPEAT, false, vk_image->mipLevels - 1);
 	vk_image->sampler = sampler;
@@ -940,7 +940,7 @@ void idImage::GenerateDepthStencilImage_VK( int width, int height, bool allowDow
 	// upload the base level
 
 	//GL_CheckErrors("GenerateDepthStencilImage::start");
-	VK_CreateImage(vk_image, scaled_width, scaled_height, dataType, false, 1, 1, IU_SAMPLER | IU_ATTACHMENT);
+	VK_CreateImage(vk_image, scaled_width, scaled_height, dataType, false, 1, 1, IU_SAMPLER | IU_ATTACHMENT, 0, false);
 	SetDebugInfo_VK(false);
 	//GL_CheckErrors("GenerateDepthStencilImage::end");
 
@@ -1021,7 +1021,7 @@ void idImage::GenerateShadowArray_VK( int width, int height, int numSides, textu
 
 	Bind();
 
-	VK_CreateImage(vk_image, scaled_width, scaled_height, dataType, false, numSides, 1, IU_SAMPLER | IU_ATTACHMENT);
+	VK_CreateImage(vk_image, scaled_width, scaled_height, dataType, false, numSides, 1, IU_SAMPLER | IU_ATTACHMENT, 0, false);
 	SetDebugInfo_VK(false);
 
 	// no other clamp mode makes sense
@@ -1100,7 +1100,7 @@ void idImage::UploadScratch_VK(const byte *data, int cols, int rows)
 
 			// upload the base level
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, uploadWidth, uploadHeight, vk_image->format, true, vk_image->layers, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, uploadWidth, uploadHeight, vk_image->format, true, vk_image->layers, 1, IU_SAMPLER, 0, false);
 			SetDebugInfo_VK(false);
 			if(rendering)
 				R_VK_EndMainRenderPass();
@@ -1131,7 +1131,7 @@ void idImage::UploadScratch_VK(const byte *data, int cols, int rows)
 			uploadHeight = rows;
 
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, uploadWidth, uploadHeight, vk_image->format, false, vk_image->layers, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, uploadWidth, uploadHeight, vk_image->format, false, vk_image->layers, 1, IU_SAMPLER, 0, false);
 			SetDebugInfo_VK(false);
 			if(rendering)
 				R_VK_EndMainRenderPass();
@@ -1143,7 +1143,7 @@ void idImage::UploadScratch_VK(const byte *data, int cols, int rows)
 			// it and don't try and do a texture compression
 			if(!vk_image->image)
 			{
-				VK_CreateImage(vk_image, uploadWidth, uploadHeight, vk_image->format, false, vk_image->layers, 1, IU_SAMPLER);
+				VK_CreateImage(vk_image, uploadWidth, uploadHeight, vk_image->format, false, vk_image->layers, 1, IU_SAMPLER, 0, false);
 			}
 
 			int sizes[] = { cols, rows };
@@ -1214,7 +1214,7 @@ void idImage::CopyFramebuffer_VK(int x, int y, int imageWidth, int imageHeight, 
 
 		if (potWidth == imageWidth && potHeight == imageHeight) {
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, imageWidth, imageHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, 1, IU_SAMPLER | IU_COPY_COLOR); // only RGB and alpha is 1
+			VK_CreateImage(vk_image, imageWidth, imageHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, 1, IU_SAMPLER | IU_COPY_COLOR, 0, false); // only RGB and alpha is 1
 			SetDebugInfo_VK(false);
 
 			R_VK_CopyColorAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageWidth, imageHeight, flipY);
@@ -1226,7 +1226,7 @@ void idImage::CopyFramebuffer_VK(int x, int y, int imageWidth, int imageHeight, 
 			//junk = (byte *)Mem_Alloc(potWidth * potHeight * 4);
 			//memset(junk, 0, potWidth * potHeight * 4);		//!@#
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, potWidth, potHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, 1, IU_SAMPLER | IU_COPY_COLOR); // only RGB and alpha is 1
+			VK_CreateImage(vk_image, potWidth, potHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, 1, IU_SAMPLER | IU_COPY_COLOR, 0, false); // only RGB and alpha is 1
 			SetDebugInfo_VK(false);
 
 			//Mem_Free(junk);
@@ -1242,7 +1242,7 @@ void idImage::CopyFramebuffer_VK(int x, int y, int imageWidth, int imageHeight, 
 		// it and don't try and do a texture compression or some other silliness
 		if(!vk_image->image)
 		{
-			VK_CreateImage(vk_image, uploadWidth, uploadHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, 1, IU_SAMPLER | IU_COPY_COLOR);
+			VK_CreateImage(vk_image, uploadWidth, uploadHeight, VK_FORMAT_R8G8B8A8_UNORM, false, 1, 1, IU_SAMPLER | IU_COPY_COLOR, 0, false);
 		}
 
 		R_VK_CopyColorAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageWidth, imageHeight, flipY);
@@ -1325,7 +1325,7 @@ void idImage::CopyDepthbuffer_VK(int x, int y, int imageWidth, int imageHeight)
 
 		if (potWidth == imageWidth && potHeight == imageHeight) {
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, imageWidth, imageHeight, depthComponent, false, 1, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, imageWidth, imageHeight, depthComponent, false, 1, 1, IU_SAMPLER, 0, false);
 			SetDebugInfo_VK(false);
 
 			R_VK_CopyDepthStencilAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageWidth, imageHeight, IA_DEPTH_STENCIL);
@@ -1334,7 +1334,7 @@ void idImage::CopyDepthbuffer_VK(int x, int y, int imageWidth, int imageHeight)
 			// we need to create a dummy image with power of two dimensions,
 			// then do a glCopyTexSubImage2D of the data we want
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, imageWidth, imageHeight, depthComponent, false, 1, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, imageWidth, imageHeight, depthComponent, false, 1, 1, IU_SAMPLER, 0, false);
 			SetDebugInfo_VK(false);
 
 			R_VK_CopyDepthStencilAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageHeight, imageHeight, IA_DEPTH_STENCIL);
@@ -1348,7 +1348,7 @@ void idImage::CopyDepthbuffer_VK(int x, int y, int imageWidth, int imageHeight)
 		// it and don't try and do a texture compression or some other silliness
 		if(!vk_image->image)
 		{
-			VK_CreateImage(vk_image, uploadWidth, uploadHeight, depthComponent, false, 1, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, uploadWidth, uploadHeight, depthComponent, false, 1, 1, IU_SAMPLER, 0, false);
 		}
 
 		R_VK_CopyDepthStencilAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageWidth, imageHeight, IA_DEPTH_STENCIL);
@@ -1398,7 +1398,7 @@ void idImage::CopyStencilbuffer_VK(int x, int y, int imageWidth, int imageHeight
 
 		if (potWidth == imageWidth && potHeight == imageHeight) {
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, imageWidth, imageHeight, stencilComponent, false, 1, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, imageWidth, imageHeight, stencilComponent, false, 1, 1, IU_SAMPLER, 0, false);
 			SetDebugInfo_VK(false);
 
 			R_VK_CopyDepthStencilAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageWidth, imageHeight, IA_DEPTH_STENCIL);
@@ -1407,7 +1407,7 @@ void idImage::CopyStencilbuffer_VK(int x, int y, int imageWidth, int imageHeight
 			// we need to create a dummy image with power of two dimensions,
 			// then do a glCopyTexSubImage2D of the data we want
 			RecreateImage_VK();
-			VK_CreateImage(vk_image, imageWidth, imageHeight, stencilComponent, false, 1, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, imageWidth, imageHeight, stencilComponent, false, 1, 1, IU_SAMPLER, 0, false);
 			SetDebugInfo_VK(false);
 
 			R_VK_CopyDepthStencilAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageHeight, imageHeight, IA_DEPTH_STENCIL);
@@ -1421,7 +1421,7 @@ void idImage::CopyStencilbuffer_VK(int x, int y, int imageWidth, int imageHeight
 		// it and don't try and do a texture compression or some other silliness
 		if(!vk_image->image)
 		{
-			VK_CreateImage(vk_image, uploadWidth, uploadHeight, stencilComponent, false, 1, 1, IU_SAMPLER);
+			VK_CreateImage(vk_image, uploadWidth, uploadHeight, stencilComponent, false, 1, 1, IU_SAMPLER, 0, false);
 		}
 
 		R_VK_CopyDepthStencilAttachmentImage(vk_image, x, y, imageWidth, imageHeight, 0, 0, imageWidth, imageHeight, IA_DEPTH_STENCIL);
@@ -1487,11 +1487,11 @@ void idImage::SetDebugInfo_VK(bool purge)
 	if (!vk_image)
 		return;
 
-	const char *typeName = type == TT_CUBIC ? "cube" : (type == TT_CUBIC ? "2darray" : "2d");
+	const char *typeName = type == TT_CUBIC ? "Cube" : (type == TT_2D_ARRAY ? "2DArray" : "2D");
 
-	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_IMAGE, (uint64_t)vk_image->image, "%s%s_%d::%d::%s", purge ? "free_image" : "image", typeName, vk_context.frameIndex, texnum, imgName.c_str());
-	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_IMAGE_VIEW, (uint64_t)vk_image->imageView, "%s%s_%d::%d::%s", purge ? "free_imageView" : "imageView", typeName, vk_context.frameIndex, texnum, imgName.c_str());
-	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_IMAGE_VIEW, (uint64_t)vk_image->imageView2, "%s%s_%d::%d::%s", purge ? "free_imageView2" : "imageView2", typeName, vk_context.frameIndex, texnum, imgName.c_str());
+	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_IMAGE, (uint64_t)vk_image->image, "%s%s_%s_%s_%d::%d::%s", purge ? "free_image" : "image", precompressedFile ? "_compressed" : "", typeName, VK_EnumToName_VkFormat(vk_image->format), vk_context.frameIndex, texnum, imgName.c_str());
+	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_IMAGE_VIEW, (uint64_t)vk_image->imageView, "%s%s_%s_%s_%d::%d::%s", purge ? "free_imageView" : "imageView", precompressedFile ? "_compressed" : "", typeName, VK_EnumToName_VkFormat(vk_image->format), vk_context.frameIndex, texnum, imgName.c_str());
+	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_IMAGE_VIEW, (uint64_t)vk_image->imageView2, "%s%s_%s_%s_%d::%d::%s", purge ? "free_imageView2" : "imageView2", precompressedFile ? "_compressed" : "", typeName, VK_EnumToName_VkFormat(vk_image->format), vk_context.frameIndex, texnum, imgName.c_str());
 }
 
 void idImage::SetImageFilterAndRepeat_VK() const
@@ -1537,5 +1537,192 @@ void idImage::UpdateImageFilter_VK()
 	//if (sampler == vk_image->sampler) common->DPrintf("Image %s sampler not change\n", imgName.c_str());
 
 	vk_image->sampler = sampler;
+}
+
+/*
+===================
+UploadPrecompressedImage_VK
+
+This can be called by the front end during nromal loading,
+or by the backend after a background read of the file
+has completed
+===================
+*/
+void idImage::UploadPrecompressedImage_VK(byte *data, int len)
+{
+	ddsFileHeader_t	*header = (ddsFileHeader_t *)(data + 4);
+
+	// ( not byte swapping dwReserved1 dwReserved2 )
+	header->dwSize = LittleLong(header->dwSize);
+	header->dwFlags = LittleLong(header->dwFlags);
+	header->dwHeight = LittleLong(header->dwHeight);
+	header->dwWidth = LittleLong(header->dwWidth);
+	header->dwPitchOrLinearSize = LittleLong(header->dwPitchOrLinearSize);
+	header->dwDepth = LittleLong(header->dwDepth);
+	header->dwMipMapCount = LittleLong(header->dwMipMapCount);
+	header->dwCaps1 = LittleLong(header->dwCaps1);
+	header->dwCaps2 = LittleLong(header->dwCaps2);
+
+	header->ddspf.dwSize = LittleLong(header->ddspf.dwSize);
+	header->ddspf.dwFlags = LittleLong(header->ddspf.dwFlags);
+	header->ddspf.dwFourCC = LittleLong(header->ddspf.dwFourCC);
+	header->ddspf.dwRGBBitCount = LittleLong(header->ddspf.dwRGBBitCount);
+	header->ddspf.dwRBitMask = LittleLong(header->ddspf.dwRBitMask);
+	header->ddspf.dwGBitMask = LittleLong(header->ddspf.dwGBitMask);
+	header->ddspf.dwBBitMask = LittleLong(header->ddspf.dwBBitMask);
+	header->ddspf.dwABitMask = LittleLong(header->ddspf.dwABitMask);
+
+	int externalFormat = 0;
+	VkFormat format = VK_FORMAT_UNDEFINED;
+
+	precompressedFile = true;
+
+#ifdef _SPLASHDAMAGE
+	sourceWidth = header->dwWidth;
+	sourceHeight = header->dwHeight;
+#endif
+	uploadWidth = header->dwWidth;
+	uploadHeight = header->dwHeight;
+	if (header->ddspf.dwFlags & DDSF_FOURCC) {
+		switch (header->ddspf.dwFourCC) {
+			case DDS_MAKEFOURCC('D', 'X', 'T', '1'):
+
+				if (header->ddspf.dwFlags & DDSF_ALPHAPIXELS) {
+					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
+					format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+				} else {
+					internalFormat = GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+					format = VK_FORMAT_BC1_RGB_UNORM_BLOCK;
+				}
+
+				break;
+			case DDS_MAKEFOURCC('D', 'X', 'T', '3'):
+				internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
+				format = VK_FORMAT_BC2_UNORM_BLOCK;
+				break;
+			case DDS_MAKEFOURCC('D', 'X', 'T', '5'):
+				internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+				format = VK_FORMAT_BC3_UNORM_BLOCK;
+				break;
+			case DDS_MAKEFOURCC('R', 'X', 'G', 'B'):
+				internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+				format = VK_FORMAT_BC3_UNORM_BLOCK;
+				break;
+			default:
+				common->Warning("Invalid compressed internal format\n");
+				return;
+		}
+	}
+#if 0
+	else if ((header->ddspf.dwFlags & DDSF_RGBA) && header->ddspf.dwRGBBitCount == 32) {
+		externalFormat = GL_BGRA_EXT;
+		internalFormat = GL_RGBA8;
+	} else if ((header->ddspf.dwFlags & DDSF_RGB) && header->ddspf.dwRGBBitCount == 32) {
+		externalFormat = GL_BGRA_EXT;
+		internalFormat = GL_RGBA8;
+	} else if ((header->ddspf.dwFlags & DDSF_RGB) && header->ddspf.dwRGBBitCount == 24) {
+		if (header->ddspf.dwFlags & DDSF_ID_INDEXCOLOR) {
+			externalFormat = GL_COLOR_INDEX;
+			internalFormat = GL_COLOR_INDEX8_EXT;
+			return;
+		} else {
+			externalFormat = GL_BGR_EXT;
+			internalFormat = GL_RGB8;
+			return;
+		}
+	} else if (header->ddspf.dwRGBBitCount == 8) {
+		externalFormat = GL_ALPHA;
+		internalFormat = GL_ALPHA8;
+	}
+#endif
+	else {
+		common->Warning("Invalid uncompressed internal format\n");
+		return;
+	}
+
+	type = TT_2D;			// FIXME: we may want to support pre-compressed cube maps in the future
+
+	int numMipmaps = 1;
+
+	if (header->dwFlags & DDSF_MIPMAPCOUNT) {
+		numMipmaps = header->dwMipMapCount;
+	}
+
+	int uw = uploadWidth;
+	int uh = uploadHeight;
+
+	// We may skip some mip maps if we are downsizing
+	int skipMip = 0;
+	GetDownsize(uploadWidth, uploadHeight);
+
+	byte *imagedata = data + sizeof(ddsFileHeader_t) + 4;
+	int baseWidth = -1;
+	int baseHeight = -1;
+
+	idList<byte> imgData;
+	VKImageMipmapList mipmapList;
+
+	for (int i = 0 ; i < numMipmaps; i++) {
+		int size = 0;
+
+		if (format != VK_FORMAT_UNDEFINED) {
+			size = ((uw + 3) / 4) * ((uh + 3) / 4) *
+			       (internalFormat <= GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 8 : 16);
+		} else {
+			size = uw * uh * (header->ddspf.dwRGBBitCount / 8);
+		}
+
+		if (uw > uploadWidth || uh > uploadHeight) {
+			skipMip++;
+		} else {
+			if (format != VK_FORMAT_UNDEFINED) {
+				if(baseWidth < 0)
+					baseWidth = uw;
+				if(baseHeight < 0)
+					baseHeight = uh;
+				//qglCompressedTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, size, imagedata);
+				VKImageMipmap_t &lod = mipmapList.Alloc();
+				lod.width = uw;
+				lod.height = uh;
+				lod.offset = imgData.Num();
+				lod.length = size;
+				R_VK_ByteListAppend(imgData, imagedata, size);
+			}
+#if 0
+			else {
+				qglTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, externalFormat, GL_UNSIGNED_BYTE, imagedata);
+			}
+#endif
+		}
+
+		imagedata += size;
+		uw /= 2;
+		uh /= 2;
+
+		if (uw < 1) {
+			uw = 1;
+		}
+
+		if (uh < 1) {
+			uh = 1;
+		}
+	}
+
+	if(baseWidth <= 0 || baseHeight <= 0)
+	{
+		common->Warning("Invalid compressed texture size\n");
+		return;
+	}
+
+	// generate the texture number
+	texnum = VK_AllocImage(&vk_image);
+
+	Bind();
+
+	VK_CreateImage(vk_image, baseWidth, baseHeight, format, false, 1, mipmapList.Num(), IU_SAMPLER, 0, false);
+	SetDebugInfo_VK(false);
+	R_VK_AllocImageBuffer(vk_image, imgData.Num(), imgData.Ptr(), mipmapList.Ptr(), mipmapList.Num());
+
+	SetImageFilterAndRepeat_VK();
 }
 

@@ -1,8 +1,8 @@
 ﻿#ifndef _VULKAN_ENUM_H
 #define _VULKAN_ENUM_H
 
-#define VKENUM_TO_NAME_FUNC_PROTO(enumType) const char * VK_##enumType##_ToName(enumType value)
-#define VKENUMBIT_TO_NAME_FUNC_PROTO(enumType, flagsType) const char * VK_##enumType##_BitToName(flagsType value)
+#define VKENUM_TO_NAME_FUNC_PROTO(enumType) const char * VK_EnumToName_##enumType(enumType value)
+#define VKENUMBIT_TO_NAME_FUNC_PROTO(enumType, flagsType) const char * VK_BitToName_##enumType(flagsType value)
 
 VKENUM_TO_NAME_FUNC_PROTO(VkPhysicalDeviceType);
 VKENUMBIT_TO_NAME_FUNC_PROTO(VkQueueFlagBits, VkQueueFlags);
@@ -14,5 +14,7 @@ VKENUM_TO_NAME_FUNC_PROTO(VkFilter);
 VKENUM_TO_NAME_FUNC_PROTO(VkPresentModeKHR);
 VKENUMBIT_TO_NAME_FUNC_PROTO(VkCompositeAlphaFlagBitsKHR, VkCompositeAlphaFlagsKHR);
 VKENUMBIT_TO_NAME_FUNC_PROTO(VkSurfaceTransformFlagBitsKHR, VkSurfaceTransformFlagsKHR);
+VKENUMBIT_TO_NAME_FUNC_PROTO(VkFormatFeatureFlagBits, VkFormatFeatureFlags);
+VKENUMBIT_TO_NAME_FUNC_PROTO(VkSampleCountFlagBits, VkSampleCountFlags);
 
 #endif //_VULKAN_ENUM_H

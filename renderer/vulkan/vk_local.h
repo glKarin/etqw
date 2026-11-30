@@ -14,6 +14,10 @@
 #define VKASSERT_THREAD
 #endif
 
+#ifdef _SHADOW_MAPPING
+#define SHADOW_MAPPING_DEPTH_COMPONENT 32 // 24
+#endif
+
 #include "vk_type.h"
 #include "vk.h"
 #include "vk_enum.h"
