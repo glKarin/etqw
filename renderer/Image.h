@@ -356,6 +356,7 @@ class idImage
 		void		SetDebugInfo_VK(bool purge);
 		void		SetImageFilterAndRepeat_VK() const;
 		void		UpdateImageFilter_VK();
+		void		UploadPrecompressedImage_VK(byte *data, int len);
 #ifdef _MULTITHREAD
 		void		PurgeImage_VK(bool pending = false);
 #else

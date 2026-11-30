@@ -9,8 +9,8 @@ idCVar r_vkSetDebugInfo("r_vkSetDebugInfo", "0", CVAR_INTEGER | CVAR_RENDERER, "
 idCVar r_vkEnableValidationLayer("r_vkEnableValidationLayer", "0", CVAR_BOOL | CVAR_RENDERER, "[Vulkan]: enable validation layer");
 idCVar r_vkUseGlobalUniform("r_vkUseGlobalUniform", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using global uniform");
 
-#define VKCVAR_ELEMENT_RANGE , 1, INT_MAX
-#define VKCVAR_MEMORY_RANGE , 1, INT_MAX
+#define VKCVAR_ELEMENT_RANGE , 1, (float)INT_MAX
+#define VKCVAR_MEMORY_RANGE , 1, (float)INT_MAX
 
 // vk_context
 idCVar r_vkContextPipelineSize("r_vkContextPipelineSize", "64", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global pipeline list initialize size" VKCVAR_ELEMENT_RANGE);

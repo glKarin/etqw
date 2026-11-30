@@ -2682,6 +2682,9 @@ void idRenderSystemLocal::EndLevelLoad(void)
 	renderModelManager->EndLevelLoad();
 	globalImages->EndLevelLoad();
 
+#ifdef _VULKAN
+	if(!USING_VULKAN)
+#endif
 	if (r_forceLoadImages.GetBool()) {
 		RB_ShowImages();
 	}

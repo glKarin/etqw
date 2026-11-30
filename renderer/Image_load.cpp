@@ -1838,6 +1838,13 @@ has completed
 */
 void idImage::UploadPrecompressedImage(byte *data, int len)
 {
+#ifdef _VULKAN
+	if(USING_VULKAN)
+	{
+		UploadPrecompressedImage_VK(data, len);
+		return;
+	}
+#endif
 	ddsFileHeader_t	*header = (ddsFileHeader_t *)(data + 4);
 
 	// ( not byte swapping dwReserved1 dwReserved2 )
