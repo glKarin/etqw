@@ -17,7 +17,7 @@ GLSL_SHADER const char VK_RETRO_2BIT_FRAG[] =
 "};\n"
 "\n"
 "layout(location = 0) in vec2 var_TexCoord;\n"
-"layout(location = 1) in vec4 var_Color;\n"
+"//layout(location = 1) in vec4 var_Color;\n"
 "\n"
 "layout(location = 0) out vec4 _gl_FragColor;\n"
 "\n"

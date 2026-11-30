@@ -148,10 +148,10 @@ void RB_PP_Render(void)
     if (USING_VULKAN)
     {
         idDrawVert vs[4];
-        vs[0].xyz[0] = -hw; vs[0].xyz[1] = hh;
-        vs[1].xyz[0] = hw; vs[1].xyz[1] = hh;
-        vs[2].xyz[0] = -hw; vs[2].xyz[1] = -hh;
-        vs[3].xyz[0] = hw; vs[3].xyz[1] = -hh;
+        vs[0].xyz[0] = -hw; vs[0].xyz[1] = hh; vs[0].xyz[2] = 0.0f;
+        vs[1].xyz[0] = hw; vs[1].xyz[1] = hh; vs[1].xyz[2] = 0.0f;
+        vs[2].xyz[0] = -hw; vs[2].xyz[1] = -hh; vs[2].xyz[2] = 0.0f;
+        vs[3].xyz[0] = hw; vs[3].xyz[1] = -hh; vs[3].xyz[2] = 0.0f;
 
         vs[0].st[0] = 0; vs[0].st[1] = 1;
         vs[1].st[0] = 1; vs[1].st[1] = 1;
@@ -160,7 +160,7 @@ void RB_PP_Render(void)
 
         idDrawVert *ptr = (idDrawVert *)R_VK_VertexAttribPointer(sizeof(vs), vs);
 
-        GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_Vertex), 3, GL_FLOAT, false, sizeof(idDrawVert), &ptr->xyz);
+        GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_Vertex), 2, GL_FLOAT, false, sizeof(idDrawVert), &ptr->xyz);
         GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_TexCoord), 2, GL_FLOAT, false, sizeof(idDrawVert), &ptr->st);
     }
     else
