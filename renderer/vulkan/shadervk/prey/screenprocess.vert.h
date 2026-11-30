@@ -21,5 +21,8 @@ GLSL_SHADER const char VK_SCREENPROCESS_VERT[] =
 "    gl_Position = u_modelViewProjectionMatrix * attr_Vertex;\n"
 "\n"
 "    var_TexCoord = attr_TexCoord;\n"
+"#ifdef _VULKAN // flip texcoord Y\n"
+"    var_TexCoord.y = 1.0 - var_TexCoord.y;\n"
+"#endif\n"
 "}\n"
 ;
