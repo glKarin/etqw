@@ -1996,6 +1996,10 @@ int idImage::GenerateImageETC(int width, int height,
 {
 	bool	preserveBorder;
 	int	scaled_width, scaled_height;
+#ifdef _VULKAN
+	if (USING_VULKAN)
+		return 0;
+#endif
 
     if(!r_useETC1.GetBool() || (!imgName.IsEmpty() && imgName[0] == '_'))
         return 0;
