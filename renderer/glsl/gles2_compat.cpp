@@ -311,7 +311,7 @@ GLRB_PRIV void glesStartRender(void)
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		static float vk_ProjectionMatrix[16];
+		float vk_ProjectionMatrix[16];
 		R_VK_ClipSpaceZAndFlipY(vk_ProjectionMatrix, gl_ProjectionMatrix);
 		myGlMultMatrix(gl_ModelviewMatrix, vk_ProjectionMatrix, gl_MVPMatrix);
 	}
@@ -959,6 +959,11 @@ GLRB_API void glRectf(GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2)
 GLRB_API void glPolygonMode(GLenum face, GLenum mode)
 {
     (void)face;
+#ifdef _VULKAN
+	if(USING_VULKAN)
+		vkglPolygonMode(face, mode);
+	else
+#endif
     gl_PolygonMode = mode;
 };
 
@@ -1717,7 +1722,7 @@ void RB_RenderStencilToColor(int comp = 0)
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		static float vk_ProjectionMatrix[16];
+		float vk_ProjectionMatrix[16];
 		R_VK_ClipSpaceZAndFlipY(vk_ProjectionMatrix, mvp);
 	}
 	else

@@ -185,10 +185,6 @@ static void SetSDLIcon()
 #include "../../renderer/qgl_proc.h"
 #undef QGLPROC
 
-#ifdef _VULKAN
-#include "../../renderer/vulkan/vk_gl.h"
-#endif
-
 static void R_LoadOpenGLFunc(void)
 {
 #ifdef _VULKAN

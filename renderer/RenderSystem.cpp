@@ -1019,6 +1019,10 @@ void idRenderSystemLocal::UnCrop()
 		common->Error("idRenderSystemLocal::UnCrop: currentRenderCrop < 1");
 	}
 
+#ifdef _VULKANxxx //karin: clear color buffer for vision rendering, _scratch image has alpha channel
+	if(USING_VULKAN)
+		R_AddClearColorCmd();
+#endif
 	// close any gui drawing
 #ifdef _SPLASHDAMAGE //karin: emit gui surfs to draw commands
 	gameGuiModel->Flush();
@@ -1026,10 +1030,6 @@ void idRenderSystemLocal::UnCrop()
 	guiModel->EmitFullScreen();
 	guiModel->Clear();
 
-#ifdef _VULKANxxx //karin: clear color buffer for vision rendering, _scratch image has alpha channel
-	if(USING_VULKAN)
-		R_AddClearColorCmd();
-#endif
 	currentRenderCrop--;
 
 	if (session->writeDemo) {

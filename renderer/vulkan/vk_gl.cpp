@@ -5,6 +5,10 @@
 
 #include "../tr_local.h"
 
+#ifndef GL_POINT
+#define GL_POINT 0x0001
+#endif
+
 #if 1
 #define QGLPROC_PLACEHOLDER(name, ret, args) ret vk##name args { \
     Sys_Printf("VKGL: call " #name " not implement\n"); \
@@ -49,14 +53,30 @@ static void GL_RaiseError(GLenum err)
 
 static int GL_GetCullFace(GLenum mode)
 {
-    if(mode == GL_FRONT)
-        return ST_CULL_FRONT;
-    else if(mode == GL_BACK)
-        return ST_CULL_BACK;
-    else if(mode == GL_FRONT_AND_BACK)
-        return ST_CULL_FRONT_AND_BACK;
-    else
-        return ST_CULL_NONE;
+	switch(mode)
+	{
+		case GL_FRONT:
+			return ST_CULL_FRONT;
+		case GL_BACK:
+			return ST_CULL_BACK;
+		case GL_FRONT_AND_BACK:
+			return ST_CULL_FRONT_AND_BACK;
+		default:
+			return ST_CULL_NONE;
+	}
+}
+
+static int GL_GetPolygonMode(GLenum mode)
+{
+	switch(mode)
+	{
+		case GL_LINE:
+			return ST_POLYGON_LINE;
+		case GL_POINT:
+			return ST_POLYGON_POINT;
+		default:
+			return ST_POLYGON_FILL;
+	}
 }
 
 static int GL_GetStencilOp(GLenum op)
@@ -687,6 +707,12 @@ void VKGL_FUNC(glUniformMatrix4fv)(GLint location, GLsizei count, GLboolean, con
 void VKGL_FUNC(glViewport)(GLint x, GLint y, GLsizei width, GLsizei height)
 {
     R_VK_Viewport(x, vk_backend.dynamicState.renderHeight - y - height, width, height);
+}
+
+void VKGL_FUNC(glPolygonMode)(GLenum face, GLenum mode)
+{
+	(void)face;
+	R_VK_PolygonMode(GL_GetPolygonMode(mode));
 }
 
 #include "gl_placeholder.inc.h"

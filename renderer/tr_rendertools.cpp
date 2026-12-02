@@ -170,6 +170,11 @@ static void RB_RenderTriangleSurface_polygon(const srfTriangles_t *tri)
 	GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_Vertex), 3, GL_FLOAT, false, sizeof(idDrawVert), ac->xyz.ToFloatPtr());
 	GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_TexCoord), 2, GL_FLOAT, false, sizeof(idDrawVert), ac->st.ToFloatPtr());
 
+#ifdef _VULKAN
+	if(USING_VULKAN)
+		RB_DrawElementsWithCounters(tri);
+	else
+#endif
 	RB_DrawElementsWithCounters_polygon(tri);
 }
 

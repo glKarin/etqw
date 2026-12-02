@@ -432,7 +432,6 @@ static void *glHandle = NULL;
 #undef QGLPROC
 
 #ifdef _VULKAN
-#include "../../renderer/vulkan/vk_gl.h"
 
 static void VKimp_Shutdown()
 {
