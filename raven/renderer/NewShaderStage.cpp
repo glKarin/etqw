@@ -390,7 +390,7 @@ bool rvNewShaderStage::LoadGLSLProgram(const char *name)
 	{
 #define GLSL_SHADER_SOURCE(name, type, vs, fs) GLSLShaderProp(name, type, NULL, VK_##vs, VK_##fs, "" )
 #include "renderer/glsl/glsl_shader.h"
-		GLSLShaderProp props[] = {
+		const GLSLShaderProp props[] = {
 			GLSL_SHADER_SOURCE("glsl/displacement", -1, DISPLACEMENT_VERT, DISPLACEMENT_FRAG),
 			GLSL_SHADER_SOURCE("glsl/displacementcube", -1, DISPLACEMENTCUBE_VERT, DISPLACEMENTCUBE_FRAG),
 			GLSL_SHADER_SOURCE("glsl/multiplyblend", -1, MULTIPLYBLEND_VERT, MULTIPLYBLEND_FRAG),
