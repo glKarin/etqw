@@ -8,6 +8,7 @@ idCVar r_vkUsePipelineCache("r_vkUsePipelineCache", "0", CVAR_BOOL | CVAR_RENDER
 idCVar r_vkSetDebugInfo("r_vkSetDebugInfo", "0", CVAR_INTEGER | CVAR_RENDERER, "[Vulkan]: setup object debug info", 0, 2, idCmdSystem::ArgCompletion_Integer<0, 2>);
 idCVar r_vkEnableValidationLayer("r_vkEnableValidationLayer", "0", CVAR_BOOL | CVAR_RENDERER, "[Vulkan]: enable validation layer");
 idCVar r_vkUseGlobalUniform("r_vkUseGlobalUniform", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using global uniform");
+idCVar r_vkShrinkStageBuffer("r_vkShrinkStageBuffer", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: shrink stage buffer");
 
 #define VKCVAR_ELEMENT_RANGE , 1, (float)INT_MAX
 #define VKCVAR_MEMORY_RANGE , 1, (float)INT_MAX

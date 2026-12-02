@@ -425,10 +425,10 @@ static bool RB_VK_CacheShaderBinary(uint8_t *vertexSpirv, int vertexSpirvLength,
 {
 	cacheBinary.Clear();
 
-	R_VK_ByteListAppend(cacheBinary, &vertexSpirvLength, 4);
-	R_VK_ByteListAppend(cacheBinary, vertexSpirv, vertexSpirvLength);
-	R_VK_ByteListAppend(cacheBinary, &fragmentSpirvLength, 4);
-	R_VK_ByteListAppend(cacheBinary, fragmentSpirv, fragmentSpirvLength);
+	cacheBinary.AppendPODData(&vertexSpirvLength, 4);
+	cacheBinary.AppendPODData(vertexSpirv, vertexSpirvLength);
+	cacheBinary.AppendPODData(&fragmentSpirvLength, 4);
+	cacheBinary.AppendPODData(fragmentSpirv, fragmentSpirvLength);
 
 	return cacheBinary.Num() > 0;
 }
@@ -837,10 +837,10 @@ static const VKShaderProp_t shaderProps[] = {
 #endif
 
 	SHADER_PROGRAM_PROP_DECL(depthToColor, SHADER_DEPTH_TO_COLOR,
-		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
+		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_VERTEX2_BIT,
 		1, TUT_2D)
 	SHADER_PROGRAM_PROP_DECL(stencilToColor, SHADER_STENCIL_TO_COLOR,
-		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
+		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_VERTEX2_BIT,
 		1, TUT_2D)
 
 	SHADER_PROGRAM_PROP_DECL(enviroSuit, SHADER_ENVIROSUIT,
@@ -848,16 +848,16 @@ static const VKShaderProp_t shaderProps[] = {
 		2, TUT_2D, TUT_2D)
 
 #ifdef _RAVEN
-	SHADER_PROGRAM_PROP_DECL(displacement, -1,
+	SHADER_PROGRAM_PROP_DECL(displacement, SHADER_DISPLACEMENT,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
 		2, TUT_2D, TUT_2D)
-	SHADER_PROGRAM_PROP_DECL(displacementcube, -1,
+	SHADER_PROGRAM_PROP_DECL(displacementcube, SHADER_DISPLACEMENTCUBE,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_NORMAL_BIT,
 		3, TUT_CUBEMAP, TUT_2D, TUT_2D)
-	SHADER_PROGRAM_VERTEX_PROP_DECL(multiplyblend, -1,
+	SHADER_PROGRAM_VERTEX_PROP_DECL(multiplyblend, SHADER_MULTIPLYBLEND,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
 		1, TUT_2D)
-	SHADER_PROGRAM_PROP_DECL(sniperstretch2, -1,
+	SHADER_PROGRAM_PROP_DECL(sniperstretch2, SHADER_SNIPERSTRETCH2,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
 		2, TUT_2D, TUT_2D)
 #endif

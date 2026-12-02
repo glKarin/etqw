@@ -221,6 +221,18 @@ static void R_VK_FreeBufferQueue(VKBufferQueue_t *cache) {
 	VKPTRZERO(cache);
 }
 
+static void R_VK_ShrinkBufferQueue(VKBufferQueue_t *cache) {
+	if (cache->num > 1)
+	{
+		for (int i = 1; i < cache->num; i++) {
+			R_VK_FreeBufferBlock(&cache->list[i]);
+			R_VK_DestroyBuffer(cache->list[i].handle);
+		}
+		Sys_Printf("[Vulkan]: Shrink stage buffer %d blocks\n", cache->num - 1);
+		cache->num = 1;
+	}
+}
+
 static bool R_VK_FlushBufferQueue(VKBufferQueue_t *cache) {
 	int num = 0;
 	cache->usedMemory = 0;
@@ -467,6 +479,8 @@ static void R_VK_BeginStageBuffers()
 static void R_VK_EndStageBuffer(VKStagingBuffer_t *sbuffer)
 {
 	R_VK_SubmitStageCommandBuffer(sbuffer);
+	if (r_vkShrinkStageBuffer.GetBool())
+		R_VK_ShrinkBufferQueue(&sbuffer->currentStageBuffer.blocks);
 }
 
 static void R_VK_EndStageBuffers()
