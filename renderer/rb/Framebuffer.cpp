@@ -123,9 +123,7 @@ void idFramebuffer::BindDirectly()
 #endif
 
 #ifdef _VULKAN
-	if (USING_VULKAN)
-		UnbindDirectly_VK();
-	else
+	if (!USING_VULKAN)
 #endif
 	qglBindFramebuffer( GL_FRAMEBUFFER, frameBuffer );
 	backEnd.glState.currentFramebuffer = this;
@@ -141,9 +139,7 @@ void idFramebuffer::UnbindDirectly()
 #endif
 
 #ifdef _VULKAN
-	if (USING_VULKAN)
-		Unbind_VK();
-	else
+	if (!USING_VULKAN)
 #endif
 	qglBindFramebuffer( GL_FRAMEBUFFER, 0 );
 	backEnd.glState.currentFramebuffer = NULL;
@@ -418,7 +414,7 @@ void idFramebuffer::Purge()
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		VKZERO(vk_framebuffer);
+		Reset_VK();
 	}
 	else
 	{
@@ -647,13 +643,11 @@ void Framebuffer::BindNull()
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		if (backEnd.glState.currentFramebuffer)
-		{
-			backEnd.glState.currentFramebuffer->Unbind_VK();
-		}
-		R_VK_BeginMainRenderPass();
-		return;
+		if (vk_context.inRenderFrame && vk_context.inCommandRecording)
+			R_VK_BeginMainRenderPass();
+		backEnd.glState.currentFramebuffer = NULL;
 	}
+	else
 #endif
 	{
 		qglBindFramebuffer( GL_FRAMEBUFFER, 0 );
@@ -667,10 +661,9 @@ void Framebuffer::Default()
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		if (vk_context.inRenderFrame)
-		{
+		if (vk_context.inRenderFrame && vk_context.inCommandRecording)
 			R_VK_BeginMainRenderPass();
-		}
+		backEnd.glState.currentFramebuffer = NULL;
 		return;
 	}
 #endif

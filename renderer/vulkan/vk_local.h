@@ -15,7 +15,15 @@
 #endif
 
 #ifdef _SHADOW_MAPPING
-#define SHADOW_MAPPING_DEPTH_COMPONENT 32 // 24
+#define SHADOW_MAPPING_DEPTH_COMPONENT 24 // 32
+
+#if SHADOW_MAPPING_DEPTH_COMPONENT == 32
+#define SHADOW_MAPPING_ATTACHMENT_LAYOUT VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
+#define SHADOW_MAPPING_ATTACHMENT_FORMAT VK_FORMAT_D32_SFLOAT
+#else
+#define SHADOW_MAPPING_ATTACHMENT_LAYOUT VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+#define SHADOW_MAPPING_ATTACHMENT_FORMAT VK_FORMAT_D24_UNORM_S8_UINT
+#endif
 #endif
 
 #include "vk_type.h"
@@ -30,6 +38,7 @@
 #include "Volk/volk.h"
 #include "vk_glsl.h"
 #include "vk_shader.h"
+#include "vk_gl.h"
 
 #define RB_OPENGL "OpenGL"
 #define RB_VULKAN "Vulkan"
@@ -41,6 +50,7 @@ extern bool USING_VULKAN;
 extern idCVar harm_r_renderBackend;
 extern idCVar r_vkUsePipelineCache;
 extern idCVar r_vkUseGlobalUniform;
+extern idCVar r_vkShrinkStageBuffer;
 extern idCVar r_vkSetDebugInfo;
 extern idCVar r_vkEnableValidationLayer;
 
@@ -78,7 +88,6 @@ extern idCVar r_vkVertexBufferBlockSize;
 extern idCVar r_vkIndexBufferBlockSize;
 #endif
 
-void R_VK_ByteListAppend(idList<byte> &list, const void *data, int length);
 int RB_VK_GetCacheShaderBinary(byte **ret);
 void RB_VK_WriteCacheShaderBinary(const char *path, const byte *binary, int length);
 int RB_VK_ReadShaderBinaryData(const char *path, byte **ret);

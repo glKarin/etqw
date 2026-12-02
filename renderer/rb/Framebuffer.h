@@ -41,11 +41,12 @@ typedef struct VKRenderFramebufferStage_s
 typedef struct VKRenderFramebuffer_s
 {
 	VKRenderFramebufferStage_t framebuffers[2];
-	VKImage_t *image;
-	VkImageView imageView[6];
-	bool renderPassBegin;
+	VKImage_t *colorImage;
+	VKImage_t *depthStencilImage;
 	int stage;
 	int layer;
+	bool renderPassBegin;
+	bool clear;
 } VKRenderFramebuffer_t;
 #endif
 
@@ -99,7 +100,7 @@ public:
 		return height;
 	}
 #ifdef _VULKAN
-	void					SetClear(bool clear);
+	void					SetClear_VK(bool clear);
 	void					Bind_VK();
 	void					Unbind_VK();
 	void					BindDirectly_VK();
@@ -113,15 +114,18 @@ public:
 	void					AttachImage2D_VK( const idImage* image );
 	void					AttachImageDepthSide_VK( const idImage* image, int side );
 	void					AttachImage2DSide_VK( const idImage* image, int side );
+
+	void					BeginRendering_VK();
+	void					EndRendering_VK();
+	void					BeginRenderPass_VK();
+	void					EndRenderPass_VK();
 #endif
 
 private:
 	void					PrintFramebuffer(void);
 #ifdef _VULKAN
 	void					Reset_VK( void );
-	void					CreateFramebuffer_VK( const idImage* image, int layer );
-	void					BeginRenderPass_VK();
-	void					EndRenderPass_VK();
+	void					CreateFramebuffer_VK( void );
 #endif
 	
 public:
@@ -143,7 +147,6 @@ public:
 	int						height;
 #ifdef _VULKAN
 	VKRenderFramebuffer_t	vk_framebuffer;
-	bool					clear;
 #endif
 	
 	friend class Framebuffer;

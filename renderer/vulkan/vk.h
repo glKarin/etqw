@@ -189,6 +189,11 @@ typedef struct VKImage_s
 	int currentImageView; // 当前图像视图
 	VKImageAspect_t type; // 图像类型
 	int sampleCount;
+	VkImageView layerImageViews[6];
+
+	VkImageLayout attachmentLayout;
+	VkImageLayout samplerLayout;
+	VkImageAspectFlags aspectFlags;
 } VKImage_t;
 
 /**

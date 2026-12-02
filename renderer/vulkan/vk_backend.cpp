@@ -1796,7 +1796,7 @@ void R_VK_UpdateUniformBufferObject()
 				if (!image) // always binding one
 				 	image = vk_backend.currentProgram->textureTypes[i] == TUT_CUBEMAP ? globalImages->defaultCubeMapImage->vk_image : globalImages->defaultImage->vk_image;
 
-				descriptorImageInfos[i].imageLayout = image->type == IA_COLOR ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+				descriptorImageInfos[i].imageLayout = image->samplerLayout;
 				descriptorImageInfos[i].imageView = image->imageView;
 				descriptorImageInfos[i].sampler = image->sampler;
 
@@ -2376,6 +2376,9 @@ static void R_VK_CopyImageBaseInfo(VKImage_t *dstImage, const VKImage_t *srcImag
 	dstImage->cubeMap = srcImage->cubeMap;
 	dstImage->type = srcImage->type;
 	dstImage->sampleCount = srcImage->sampleCount;
+	dstImage->attachmentLayout = srcImage->attachmentLayout;
+	dstImage->samplerLayout = srcImage->samplerLayout;
+	dstImage->aspectFlags = srcImage->aspectFlags;
 }
 
 /**
@@ -2511,25 +2514,26 @@ static VKRenderPass_t * R_VK_CreateShadowMappingRenderPass( int index )
     VkAttachmentDescription attachment;
     VKZERO(attachment);
     //附件
-#if SHADOW_MAPPING_DEPTH_COMPONENT == 32
-    attachment.format = VK_FORMAT_D32_SFLOAT; // 颜色图像格式
-#else
-    attachment.format = VK_FORMAT_D24_UNORM_S8_UINT; // 颜色图像格式
-#endif
     attachment.samples = VK_SAMPLE_COUNT_1_BIT; // 采样数
-	attachment.initialLayout = load ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED; // 图像附件初始布局
 
 	attachment.loadOp = load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR; // 深度附件加载时执行操作
 	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE; // 深度附件存储时的操作
+    attachment.format = SHADOW_MAPPING_ATTACHMENT_FORMAT; // 颜色图像格式
+#if SHADOW_MAPPING_DEPTH_COMPONENT == 32
+	attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 如果无模版分量则必须VK_ATTACHMENT_LOAD_OP_DONT_CARE
+	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // 如果无模版分量则必须VK_ATTACHMENT_LOAD_OP_DONT_CARE
+#else
 	attachment.stencilLoadOp = load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR; // 模版附件加载时执行操作
 	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE; // 模版附件存储时执行操作
-	attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // 图像附件最终布局
+#endif
+	attachment.initialLayout = load ? SHADOW_MAPPING_ATTACHMENT_LAYOUT : VK_IMAGE_LAYOUT_UNDEFINED; // 图像附件初始布局
+	attachment.finalLayout = SHADOW_MAPPING_ATTACHMENT_LAYOUT; // 图像附件最终布局
 
     // 附件
     VkAttachmentReference attachmentRef;
     VKZERO(attachmentRef);
     attachmentRef.attachment = 0; // 附件索引
-    attachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    attachmentRef.layout = SHADOW_MAPPING_ATTACHMENT_LAYOUT;
 
     // 子通道
     VkSubpassDescription subpassDescription;

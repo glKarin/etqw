@@ -125,6 +125,8 @@ ID_INLINE static void RB_ShadowMapping_attachTexture(idFramebuffer *fb, const vi
         {
             fb->AttachImageDepthLayer_VK( globalImages->shadowImage[vLight->shadowLOD], 0 );
         }
+		fb->BeginRendering_VK();
+		fb->BeginRenderPass_VK();
     }
     else
 #endif
@@ -1142,6 +1144,7 @@ void RB_ShadowMapPass( const drawSurf_t* drawSurfs, int side, int type, bool cle
         return; // do nothing
 
     const viewLight_t* vLight = backEnd.vLight;
+	idFramebuffer *fb = globalFramebuffers.shadowFBO[vLight->shadowLOD];
 
     RB_LogComment( "---------- RB_ShadowMapPass( side = %i ) ----------\n", side );
 
@@ -1151,10 +1154,9 @@ void RB_ShadowMapPass( const drawSurf_t* drawSurfs, int side, int type, bool cle
 	if(!harm_r_shadowMapDebug.GetInteger())
 #endif
 	{
-		idFramebuffer *fb = globalFramebuffers.shadowFBO[vLight->shadowLOD];
 	    fb->Bind();
 #ifdef _VULKAN
-	    fb->SetClear(clear);
+	    fb->SetClear_VK(clear);
 #endif
 		RB_ShadowMapping_attachTexture(fb, vLight, side);
 	}
@@ -1170,8 +1172,17 @@ void RB_ShadowMapPass( const drawSurf_t* drawSurfs, int side, int type, bool cle
         || RB_ShadowMapping_filterLightType()
     )
 	{
+#ifdef _VULKAN
+		if(USING_VULKAN)
+			fb->EndRenderPass_VK();
+		else
+		{
+#endif
         Framebuffer::BindNull();
         RB_ResetViewportAndScissorToDefaultCamera(backEnd.viewDef);
+#ifdef _VULKAN
+		}
+#endif
         return;
 	}
 
@@ -1241,6 +1252,9 @@ void RB_ShadowMapPass( const drawSurf_t* drawSurfs, int side, int type, bool cle
 
 	// restore GL state
     GL_UseProgram(NULL);
+#ifdef _VULKAN
+	if(!USING_VULKAN)
+#endif
     Framebuffer::BindNull();
 
     //qglDepthFunc(GL_LEQUAL);
@@ -1250,6 +1264,11 @@ void RB_ShadowMapPass( const drawSurf_t* drawSurfs, int side, int type, bool cle
     qglEnable(GL_BLEND);
 	qglDepthMask(GL_FALSE); // lock depth buffer
 
+#ifdef _VULKAN
+	if(USING_VULKAN)
+		fb->EndRenderPass_VK();
+	else
+#endif
     RB_ResetViewportAndScissorToDefaultCamera(backEnd.viewDef);
 }
 
@@ -1257,6 +1276,7 @@ void RB_ShadowMapPass( const drawSurf_t* drawSurfs, int side, int type, bool cle
 void RB_ShadowMapPasses( const drawSurf_t *globalShadowDrawSurf, const drawSurf_t *localShadowDrawSurf, const drawSurf_t *ambientDrawSurf, int side )
 {
     const viewLight_t* vLight = backEnd.vLight;
+	idFramebuffer *fb = globalFramebuffers.shadowFBO[vLight->shadowLOD];
 
     RB_LogComment( "---------- RB_ShadowMapPasses( side = %i ) ----------\n", side );
 
@@ -1264,10 +1284,9 @@ void RB_ShadowMapPasses( const drawSurf_t *globalShadowDrawSurf, const drawSurf_
     if(!harm_r_shadowMapDebug.GetInteger())
 #endif
     {
-        idFramebuffer *fb = globalFramebuffers.shadowFBO[vLight->shadowLOD];
         fb->Bind();
 #ifdef _VULKAN
-	    fb->SetClear(true);
+	    fb->SetClear_VK(true);
 #endif
         RB_ShadowMapping_attachTexture(fb, vLight, side);
     }
@@ -1280,8 +1299,17 @@ void RB_ShadowMapPasses( const drawSurf_t *globalShadowDrawSurf, const drawSurf_
         || RB_ShadowMapping_filterLightType()
             )
     {
+#ifdef _VULKAN
+		if(USING_VULKAN)
+			fb->EndRenderPass_VK();
+		else
+		{
+#endif
         Framebuffer::BindNull();
         RB_ResetViewportAndScissorToDefaultCamera(backEnd.viewDef);
+#ifdef _VULKAN
+		}
+#endif
         return;
     }
 
@@ -1373,6 +1401,9 @@ void RB_ShadowMapPasses( const drawSurf_t *globalShadowDrawSurf, const drawSurf_
 
     // restore GL state
     GL_UseProgram(NULL);
+#ifdef _VULKAN
+	if(!USING_VULKAN)
+#endif
     Framebuffer::BindNull();
 
     //qglDepthFunc(GL_LEQUAL);
@@ -1382,6 +1413,11 @@ void RB_ShadowMapPasses( const drawSurf_t *globalShadowDrawSurf, const drawSurf_
     qglEnable(GL_BLEND);
     qglDepthMask(GL_FALSE); // lock depth buffer
 
+#ifdef _VULKAN
+	if(USING_VULKAN)
+		fb->EndRenderPass_VK();
+	else
+#endif
     RB_ResetViewportAndScissorToDefaultCamera(backEnd.viewDef);
 }
 

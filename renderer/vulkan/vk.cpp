@@ -914,7 +914,10 @@ void VK_GetSwapchainImages()
 		image->cubeMap = false;
 		image->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 		image->currentImageView = 0;
-		image->type = IA_COLOR;
+        image->type = IA_COLOR;
+        image->aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT;
+        image->attachmentLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        image->samplerLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         vk_context.swapchain.loadFramebuffers[i].image = *image;
     }
 
@@ -2196,14 +2199,26 @@ void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format,
 
     // 创建图像视图
     VkImageViewType imageViewType = cubeMap ? VK_IMAGE_VIEW_TYPE_CUBE : (layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
-    VkImageAspectFlags viewAspectFlags = depth > 0 ? (VK_IMAGE_ASPECT_DEPTH_BIT | (stencil > 0 && (attachmentUsage && !samplerUsage) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)) : VK_IMAGE_ASPECT_COLOR_BIT;
+    VkImageAspectFlags aspectFlags = depth > 0 ? (VK_IMAGE_ASPECT_DEPTH_BIT | (stencil > 0 ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)) : VK_IMAGE_ASPECT_COLOR_BIT;
 
+    res->aspectFlags = aspectFlags;
+	res->attachmentLayout = res->type == IA_COLOR ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : (res->type & IA_STENCIL ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	res->samplerLayout = res->type == IA_COLOR ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : (res->type & IA_STENCIL ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL);
+
+    VkImageAspectFlags viewAspectFlags = depth > 0 ? (VK_IMAGE_ASPECT_DEPTH_BIT | (stencil > 0 && (attachmentUsage && !samplerUsage) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)) : VK_IMAGE_ASPECT_COLOR_BIT;
     res->imageView = VK_CreateImageView(image, format, imageViewType, viewAspectFlags, mipLevels, arrayLayers, 0, copyRGB);
 
     // 如果是深度+模版图像, 且需要采样, 则生成第二个模版图像视图
 	if(depth > 0 && stencil > 0 && (samplerUsage))
 	{
 		res->imageView2 = VK_CreateImageView(image, format, imageViewType, VK_IMAGE_ASPECT_STENCIL_BIT, mipLevels, arrayLayers, 0, false);
+	}
+
+	if(layers > 1 && attachmentUsage)
+	{
+		VkImageAspectFlags layerViewAspectFlags = depth > 0 ? (VK_IMAGE_ASPECT_DEPTH_BIT | (stencil > 0 ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)) : VK_IMAGE_ASPECT_COLOR_BIT;
+		for(int i = 0; i < layers; i++)
+			res->layerImageViews[i] = VK_CreateImageView(image, format, VK_IMAGE_VIEW_TYPE_2D, layerViewAspectFlags, mipLevels, 1, i, copyRGB);
 	}
 }
 
@@ -4599,6 +4614,11 @@ static void VK_DestroyImage(VKImage_t *image)
         vkDestroyImageView(vk_context.device, image->imageView, VKCONTEXT_ALLOCATOR);
     if (VK_NULL_HANDLE != image->imageView2)
         vkDestroyImageView(vk_context.device, image->imageView2, VKCONTEXT_ALLOCATOR);
+	for(int i = 0; i < COUNT_OF(image->layerImageViews); i++)
+	{
+		if (VK_NULL_HANDLE != image->layerImageViews[i])
+			vkDestroyImageView(vk_context.device, image->layerImageViews[i], VKCONTEXT_ALLOCATOR);
+	}
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
 	/*
     if (VK_NULL_HANDLE != image->vmaAllocation)

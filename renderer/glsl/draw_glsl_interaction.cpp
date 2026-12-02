@@ -499,6 +499,17 @@ static /*ID_INLINE */void RB_GLSL_DrawInteraction_shadowMapping(viewLight_t *vLi
 			{
 				RB_ShadowMapPasses( vLight->globalShadows, vLight->localShadows, r_shadowMapPerforated ? vLight->perforatedShadows : NULL, m );
 			}
+#ifdef _VULKAN
+			if(USING_VULKAN)
+			{
+				if(backEnd.glState.currentFramebuffer)
+				{
+					backEnd.glState.currentFramebuffer->EndRendering_VK();
+					Framebuffer::BindNull();
+					RB_ResetViewportAndScissorToDefaultCamera(backEnd.viewDef);
+				}
+			}
+#endif
 
 			RB_GLSL_CreateDrawInteractions_shadowMapping(vLight->localInteractions);
 			RB_GLSL_CreateDrawInteractions_shadowMapping(vLight->globalInteractions);
@@ -561,6 +572,17 @@ static /*ID_INLINE */void RB_GLSL_DrawInteraction_shadowMapping_separate(viewLig
             {
                 RB_ShadowMapPass( vLight->globalShadows, m, SHADOW_MAPPING_VOLUME, true );
             }
+#ifdef _VULKAN
+			if(USING_VULKAN)
+			{
+				if(backEnd.glState.currentFramebuffer)
+				{
+					backEnd.glState.currentFramebuffer->EndRendering_VK();
+					Framebuffer::BindNull();
+					RB_ResetViewportAndScissorToDefaultCamera(backEnd.viewDef);
+				}
+			}
+#endif
             RB_GLSL_CreateDrawInteractions_shadowMapping(vLight->localInteractions);
 
             for( m = side; m < sideStop ; m++ )
@@ -575,6 +597,17 @@ static /*ID_INLINE */void RB_GLSL_DrawInteraction_shadowMapping_separate(viewLig
                     RB_ShadowMapPass( vLight->perforatedShadows, m, SHADOW_MAPPING_SURFACE, false );
                 }
             }
+#ifdef _VULKAN
+			if(USING_VULKAN)
+			{
+				if(backEnd.glState.currentFramebuffer)
+				{
+					backEnd.glState.currentFramebuffer->EndRendering_VK();
+					Framebuffer::BindNull();
+					RB_ResetViewportAndScissorToDefaultCamera(backEnd.viewDef);
+				}
+			}
+#endif
             RB_GLSL_CreateDrawInteractions_shadowMapping(vLight->globalInteractions);
 
             qglEnable(GL_STENCIL_TEST);

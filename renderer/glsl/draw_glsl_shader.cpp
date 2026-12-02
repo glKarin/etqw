@@ -223,10 +223,6 @@ static void RB_GLSL_GetShaderSources(idList<GLSLShaderProp> &ret)
 	ret.Append(GLSL_SHADER_SOURCE("diffuseCubemap", SHADER_DIFFUSECUBEMAP, &diffuseCubemapShader, DIFFUSE_CUBEMAP_VERT, CUBEMAP_FRAG, "", ""));
 	// ret.Append(GLSL_SHADER_SOURCE("glasswarp", SHADER_GLASSWARP, &glasswarpShader, GLASSWARP_VERT, GLASSWARP_FRAG, "", ""));
 
-#ifdef _VULKAN
-	if (!USING_VULKAN)
-	{
-#endif
 #ifdef GL_ES_VERSION_3_0
     if(USING_MODERN_API || glConfig.depthTextureAvailable)
 #else
@@ -236,9 +232,6 @@ static void RB_GLSL_GetShaderSources(idList<GLSLShaderProp> &ret)
 #ifdef GL_ES_VERSION_3_0
     if(USING_MODERN_API)
     ret.Append(GLSL_SHADER_SOURCE("stencilToColor", SHADER_STENCIL_TO_COLOR, &stencilToColorShader, SIMPLE_VERTEX_TEXCOORD_VERT, STENCIL_TO_COLOR_FRAG, "", ""));
-#endif
-#ifdef _VULKAN
-	}
 #endif
 
 	ret.Append(GLSL_SHADER_SOURCE("texgen", SHADER_TEXGEN, &texgenShader, TEXGEN_VERT, TEXGEN_FRAG, "", ""));
