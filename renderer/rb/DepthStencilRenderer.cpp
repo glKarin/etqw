@@ -165,9 +165,9 @@ void idDepthStencilRenderer::Blit(GLint mask)
 	if(USING_VULKAN)
 	{
 		if (mask & GL_DEPTH_BUFFER_BIT)
-			depthStencilTexture->CopyDepthbuffer_VK(0, 0, vk_context.swapchain.width, vk_context.swapchain.height);
+			depthStencilTexture->CopyDepthbuffer_VK(0, 0, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight);
 		else
-			depthStencilTexture->CopyStencilbuffer_VK(0, 0, vk_context.swapchain.width, vk_context.swapchain.height);
+			depthStencilTexture->CopyStencilbuffer_VK(0, 0, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight);
 		return;
 	}
 #endif

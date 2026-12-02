@@ -148,7 +148,7 @@ void idStencilTexture::BlitStencil(void)
 #ifdef _VULKAN
 	if(USING_VULKAN)
 	{
-		depthStencilTexture->CopyStencilbuffer_VK(0, 0, vk_context.swapchain.width, vk_context.swapchain.height);
+		depthStencilTexture->CopyStencilbuffer_VK(0, 0, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight);
 		return;
 	}
 #endif
@@ -192,7 +192,7 @@ void idStencilTexture::BlitDepth(void)
 #ifdef _VULKAN
 	if(USING_VULKAN)
 	{
-		depthStencilTexture->CopyDepthbuffer_VK(0, 0, vk_context.swapchain.width, vk_context.swapchain.height);
+		depthStencilTexture->CopyDepthbuffer_VK(0, 0, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight);
 		return;
 	}
 #endif

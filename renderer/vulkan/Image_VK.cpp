@@ -151,16 +151,6 @@ typedef struct VKImageMipmap_s
 
 typedef idList<VKImageMipmap_t> VKImageMipmapList;
 
-void R_VK_ByteListAppend(idList<byte> &list, const void *data, int length)
-{
-	int oldOffset = list.Num();
-	idList<byte> tmp;
-	tmp.SetNum(oldOffset + length);
-	memcpy(tmp.Ptr(), list.Ptr(), oldOffset);
-	memcpy(tmp.Ptr() + oldOffset, data, length);
-	list.Swap(tmp);
-}
-
 #if 0
 static int Image_CalcMipmapLevels(int scaled_width, int scaled_height, int *sizes)
 {
@@ -680,7 +670,7 @@ void idImage::GenerateImage_VK(const byte *pic, int width, int height,
 	miplevel = 0;
 
 	idList<byte> imgData;
-	R_VK_ByteListAppend(imgData, scaledBuffer, scaled_width * scaled_height * 4);
+	imgData.AppendPODData(scaledBuffer, scaled_width * scaled_height * 4);
 	VKImageMipmapList mipmapList;
 	VKImageMipmap_t &base = mipmapList.Alloc();
 	base.width = scaled_width;
@@ -728,7 +718,7 @@ void idImage::GenerateImage_VK(const byte *pic, int width, int height,
 		lod.height = scaled_height;
 		lod.offset = imgData.Num();
 		lod.length = scaled_width * scaled_height * 4;
-		R_VK_ByteListAppend(imgData, scaledBuffer, scaled_width * scaled_height * 4);
+		imgData.AppendPODData(scaledBuffer, scaled_width * scaled_height * 4);
 
 		//R_WritePNG(va("list/%s_%d.png", imgName.c_str(), miplevel + 1), scaledBuffer, scaled_width, scaled_height, 4);
 	}
@@ -819,7 +809,7 @@ void idImage::GenerateCubeImage_VK(const byte *pic[6], int size,
 	int baseHeight = scaled_height;
 	int byteSize = scaled_width * scaled_height * 4;
 	for (i = 0 ; i < 6 ; i++) {
-		R_VK_ByteListAppend(imgData, pic[i], byteSize);
+		imgData.AppendPODData(pic[i], byteSize);
 	}
 
 	// create and upload the mip map levels
@@ -842,7 +832,7 @@ void idImage::GenerateCubeImage_VK(const byte *pic[6], int size,
 		lod.length = lodWidth * lodHeight * 4;
 		byteSize = lodWidth * lodHeight * 4;
 		for (i = 0 ; i < 6 ; i++) {
-			R_VK_ByteListAppend(imgData, shrunk[i], byteSize);
+			imgData.AppendPODData(shrunk[i], byteSize);
 			//R_WritePNG(va("cubelist/%s_%d_%d.png", imgName.c_str(), i, miplevel), shrunk[i], lodWidth, lodHeight, 4);
 		}
 
@@ -1572,7 +1562,6 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 	header->ddspf.dwBBitMask = LittleLong(header->ddspf.dwBBitMask);
 	header->ddspf.dwABitMask = LittleLong(header->ddspf.dwABitMask);
 
-	int externalFormat = 0;
 	VkFormat format = VK_FORMAT_UNDEFINED;
 
 	precompressedFile = true;
@@ -1613,26 +1602,31 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 				return;
 		}
 	}
-#if 0
+#if 1
 	else if ((header->ddspf.dwFlags & DDSF_RGBA) && header->ddspf.dwRGBBitCount == 32) {
-		externalFormat = GL_BGRA_EXT;
+		//externalFormat = GL_BGRA_EXT;
 		internalFormat = GL_RGBA8;
+		format = VK_FORMAT_B8G8R8A8_UNORM;
 	} else if ((header->ddspf.dwFlags & DDSF_RGB) && header->ddspf.dwRGBBitCount == 32) {
-		externalFormat = GL_BGRA_EXT;
+		//externalFormat = GL_BGRA_EXT;
 		internalFormat = GL_RGBA8;
+		format = VK_FORMAT_B8G8R8A8_UNORM;
 	} else if ((header->ddspf.dwFlags & DDSF_RGB) && header->ddspf.dwRGBBitCount == 24) {
 		if (header->ddspf.dwFlags & DDSF_ID_INDEXCOLOR) {
-			externalFormat = GL_COLOR_INDEX;
-			internalFormat = GL_COLOR_INDEX8_EXT;
+			common->Warning("Not support color index format\n");
+			//externalFormat = GL_COLOR_INDEX;
+			//internalFormat = GL_COLOR_INDEX8_EXT;
 			return;
 		} else {
-			externalFormat = GL_BGR_EXT;
+			//externalFormat = GL_BGR_EXT;
 			internalFormat = GL_RGB8;
-			return;
+			format = VK_FORMAT_R8G8B8_UNORM;
+			//return;
 		}
 	} else if (header->ddspf.dwRGBBitCount == 8) {
-		externalFormat = GL_ALPHA;
+		//externalFormat = GL_ALPHA;
 		internalFormat = GL_ALPHA8;
+		format = VK_FORMAT_A8_UNORM_KHR;
 	}
 #endif
 	else {
@@ -1686,11 +1680,17 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 				lod.height = uh;
 				lod.offset = imgData.Num();
 				lod.length = size;
-				R_VK_ByteListAppend(imgData, imagedata, size);
+				imgData.AppendPODData(imagedata, size);
 			}
-#if 0
+#if 1
 			else {
-				qglTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, externalFormat, GL_UNSIGNED_BYTE, imagedata);
+				//qglTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, externalFormat, GL_UNSIGNED_BYTE, imagedata);
+				VKImageMipmap_t &lod = mipmapList.Alloc();
+				lod.width = uw;
+				lod.height = uh;
+				lod.offset = imgData.Num();
+				lod.length = size;
+				imgData.AppendPODData(imagedata, size);
 			}
 #endif
 		}
