@@ -2526,7 +2526,7 @@ static VKRenderPass_t * R_VK_CreateShadowMappingRenderPass( int index )
 	attachment.stencilLoadOp = load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR; // 模版附件加载时执行操作
 	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE; // 模版附件存储时执行操作
 #endif
-	attachment.initialLayout = load ? SHADOW_MAPPING_ATTACHMENT_LAYOUT : VK_IMAGE_LAYOUT_UNDEFINED; // 图像附件初始布局
+	attachment.initialLayout = load ? SHADOW_MAPPING_ATTACHMENT_LAYOUT : SHADOW_MAPPING_ATTACHMENT_LAYOUT; // 图像附件初始布局
 	attachment.finalLayout = SHADOW_MAPPING_ATTACHMENT_LAYOUT; // 图像附件最终布局
 
     // 附件

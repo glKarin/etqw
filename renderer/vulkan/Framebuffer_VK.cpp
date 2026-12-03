@@ -3,89 +3,6 @@
 
 #include "../tr_local.h"
 
-void R_VK_DepthStencilImageToAttachment(VKImage_t *image)
-{
-	const VkImageLayout attachmentLayout = image->attachmentLayout;
-
-	if(image->layout == attachmentLayout)
-		return;
-
-	const VkImageLayout samplerLayout = image->samplerLayout;
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == samplerLayout);
-
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    const VkImageAspectFlags aspectFlags = image->aspectFlags;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = aspectFlags;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = image->layers;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = image->layout == samplerLayout ? VK_ACCESS_SHADER_READ_BIT : 0;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    imageMemoryBarrier.oldLayout = image->layout;
-    imageMemoryBarrier.newLayout = attachmentLayout;
-
-    vkCmdPipelineBarrier(cmd,
-        image->layout == samplerLayout ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    image->layout = attachmentLayout;
-}
-
-void R_VK_DepthStencilImageToSampler(VKImage_t *image)
-{
-	const VkImageLayout samplerLayout = image->samplerLayout;
-
-    if(image->layout == samplerLayout)
-        return;
-
-	const VkImageLayout attachmentLayout = image->attachmentLayout;
-
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == attachmentLayout);
-
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-	const VkImageAspectFlags aspectFlags = image->aspectFlags;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = aspectFlags;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = image->layers;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = image->layout == attachmentLayout ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    imageMemoryBarrier.oldLayout = image->layout;
-    imageMemoryBarrier.newLayout = samplerLayout;
-
-    vkCmdPipelineBarrier(cmd,
-        image->layout == attachmentLayout ? VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    image->layout = samplerLayout;
-}
-
 void idFramebuffer::Bind_VK()
 {
 }
@@ -281,8 +198,11 @@ void idFramebuffer::BeginRendering_VK()
     {
 		R_VK_EndMainRenderPass();
 
-		if(vk_framebuffer.depthStencilImage)
-			R_VK_DepthStencilImageToAttachment(vk_framebuffer.depthStencilImage);
+    	if(vk_framebuffer.depthStencilImage)
+    	{
+    		assert(vk_framebuffer.depthStencilImage->layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->samplerLayout || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->attachmentLayout);
+    		VK_ChangeImageLayout(vk_framebuffer.depthStencilImage, vk_framebuffer.depthStencilImage->layout, vk_framebuffer.depthStencilImage->attachmentLayout, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+    	}
     }
 }
 
@@ -293,7 +213,10 @@ void idFramebuffer::EndRendering_VK()
 		vk_framebuffer.layer = -1;
 
 		if(vk_framebuffer.depthStencilImage)
-			R_VK_DepthStencilImageToSampler(vk_framebuffer.depthStencilImage);
+		{
+			assert(vk_framebuffer.depthStencilImage->layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->attachmentLayout || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->samplerLayout);
+			VK_ChangeImageLayout(vk_framebuffer.depthStencilImage, vk_framebuffer.depthStencilImage->layout, vk_framebuffer.depthStencilImage->samplerLayout, 0, IFC_DST_FOR_COPY | IFC_ATTACHMENT_WRITE_ONLY, vk_context.currentFrameCommandBuffer);
+		}
 		R_VK_BeginMainRenderPass();
 	}
 }

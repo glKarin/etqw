@@ -140,6 +140,20 @@ typedef enum VKImageAspect_e
 } VKImageAspect_t;
 
 /**
+ * 图像布局转换
+ */
+typedef enum VKImageFormatChange_e
+{
+	IFC_NONE = 0,
+	IFC_DST_FOR_COPY = 1, // 传输目标来自复制目标. 而不是缓冲区数据传输
+	IFC_SRC_AFTER_PRESENT = 1 << 1, // 传输源是已呈现颜色
+	IFC_DST_BEFORE_RENDERPASS = 1 << 2, // 传输目标在渲染通道开启前
+	IFC_SRC_BEFORE_RENDERPASS = 1 << 3, // 传输源在渲染通道开启前
+	IFC_ATTACHMENT_WRITE_ONLY = 1 << 4, // 附件只写
+	IFC_DST_HOST = 1 << 5, // 传输目标在主机映射
+} VKImageFormatChange_t;
+
+/**
  * Vulkan队列
  */
 typedef struct VKQueue_s
@@ -446,13 +460,14 @@ void VK_CreateQueryPool(VKQueryPool_t *query, int queryType, int num);
 // Image
 int VK_AllocImageBuffer(VKImage_t *image, VKBuffer_t *buffer, int size, const uint8_t *data, int offset, void *ptr);
 void VK_WriteImageBuffer(VKImage_t *image, VKBuffer_t *buffer, int offset, int offsets[], int sizes[], VkCommandBuffer cmd);
-void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset, int mipLevels, int sizes[], int offsets[], VkCommandBuffer cmd);
+void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset, int mipLevels, const int sizes[], const int offsets[], VkCommandBuffer cmd);
 void VK_ChooseImageView(VKImage_t *image, int mode);
 void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY);
 void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, int x, int y, int width, int height, int offset, int cols, int rows, VkCommandBuffer cmd);
 void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int mask);
 void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, bool flipY);
 void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, int mask, bool flipY);
+void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectFlags, int flags, VkCommandBuffer cmd);
 
 // Buffer
 void * VK_MapBuffer(VKBuffer_t *buffer, int offset, int size);

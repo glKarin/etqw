@@ -1907,37 +1907,6 @@ void VK_BlitColorImage(VKImage_t *dstImage, const VKImage_t *srcImage)
     vkCmdBlitImage(vk_context.currentFrameCommandBuffer, srcImage->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dstImage->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageBlit, VK_FILTER_LINEAR);
 }
 
-void VK_MakeSwapchainColorImageToCopy(VKImage_t *image)
-{
-	IDVK_CHECK_RENDERPASS_IDLE();
-
-    VkImageSubresourceRange subresourceRange;
-    //VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-    vkCmdPipelineBarrier(vk_context.currentFrameCommandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-
-	image->layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-}
-
 /**
  * 复制缓冲区到纹理
  * @param image 纹理
@@ -1975,38 +1944,12 @@ void VK_CopyBufferToBuffer(const VKBuffer_t *dstBuffer, const VKBuffer_t *buffer
  * @param image 纹理
  * @param buffer 缓冲区
  */
-void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset, int mipLevels, int sizes[], int offsets[], VkCommandBuffer cmd)
+void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset, int mipLevels, const int sizes[], const int offsets[], VkCommandBuffer cmd)
 {
-	IDVK_CHECK_RENDERPASS_IDLE();
 	int layerCount = image->cubeMap ? 6 : 1;
 
-    VkImageSubresourceRange subresourceRange;
-    //VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = mipLevels;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = layerCount;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = 0;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.oldLayout = image->layout;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-	if(image->layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-	{
-		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
-				VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-				NULL, 1, &imageMemoryBarrier);
-		image->layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-	}
+    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_HOST, cmd);
 
     if (!sizes || !offsets) // (mipLevels == 1)
     {
@@ -2048,15 +1991,7 @@ void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset
 		VKFREE(bufferImageCopy);
     }
 
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL,
-                         0, NULL, 1, &imageMemoryBarrier);
-	image->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0, cmd);
 }
 
 /**
@@ -2446,368 +2381,16 @@ void VK_EndRenderPass()
 }
 
 /**
- * 将交换链图像布局改为复制源
- */
-static void VK_SwapchainColorImageToCopySrc()
-{
-	IDVK_CHECK_RENDERPASS_IDLE();
-    assert(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = vk_context.currentSwapchainImage.image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    imageMemoryBarrier.oldLayout = vk_context.currentSwapchainImage.layout;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-	vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-}
-
-/**
- * 将交换链深度模版图像布局改为复制源
- */
-static void VK_SwapchainDepthStencilImageToCopySrc(VKImage_t *depthStencilImg, int mask)
-{
-    IDVK_CHECK_RENDERPASS_IDLE();
-    assert(depthStencilImg->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageAspectFlags aspectFlags = 0;
-    if (mask & IA_DEPTH)
-        aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
-    if (mask & IA_STENCIL)
-        aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = aspectFlags;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = depthStencilImg->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    imageMemoryBarrier.oldLayout = depthStencilImg->layout;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    depthStencilImg->layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-}
-
-/**
- * 将交换链图像布局改为呈现
- */
-static void VK_SwapchainImageToPresent()
-{
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = vk_context.currentSwapchainImage.image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    imageMemoryBarrier.dstAccessMask = 0;
-    imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-	vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-}
-
-/**
- * 将交换链图像布局改回帧缓冲区附件
- */
-static void VK_SwapchainColorImageToAttachment()
-{
-    if (vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-        return;
-
-	IDVK_CHECK_RENDERPASS_IDLE();
-    assert(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = vk_context.currentSwapchainImage.image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ? 0 : VK_ACCESS_TRANSFER_READ_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    imageMemoryBarrier.oldLayout = vk_context.currentSwapchainImage.layout; // VK_IMAGE_LAYOUT_UNDEFINED; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, 
-		vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-	vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-}
-
-/**
- * 将交换链深度模版图像布局改回帧缓冲区附件
- */
-static void VK_SwapchainDepthStencilImageToAttachment(VKImage_t *depthStencilImg, int mask)
-{
-    if (depthStencilImg->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
-        return;
-
-    IDVK_CHECK_RENDERPASS_IDLE();
-    assert(depthStencilImg->layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageAspectFlags aspectFlags = 0;
-    if (mask & IA_DEPTH)
-        aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
-    if (mask & IA_STENCIL)
-        aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = aspectFlags;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = depthStencilImg->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    imageMemoryBarrier.oldLayout = depthStencilImg->layout; // VK_IMAGE_LAYOUT_UNDEFINED; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    depthStencilImg->layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-}
-
-/**
- * 将图像布局转为复制目标布局
- */
-void VK_ImageToCopyDst(VKImage_t *image)
-{
-	IDVK_CHECK_RENDERPASS_IDLE();
-	assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-	if(image->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-		return;
-
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ? VK_ACCESS_SHADER_READ_BIT : 0;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.oldLayout = image->layout; // VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd,
-        image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-	image->layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-}
-
-/**
- * 将深度模版图像布局转为复制目标布局
- */
-void VK_DepthStencilImageToCopyDst(VKImage_t *image, int mask)
-{
-    IDVK_CHECK_RENDERPASS_IDLE();
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-    if(image->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-        return;
-
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageAspectFlags aspectFlags = 0;
-    if (mask & IA_DEPTH)
-        aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
-    if (mask & IA_STENCIL)
-        aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = aspectFlags;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL ? VK_ACCESS_SHADER_READ_BIT : 0;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.oldLayout = image->layout;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd,
-        image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    image->layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-}
-
-/**
- * 将图像布局转为采样布局
- */
-void VK_ImageTransferDstToSampler(VKImage_t *image)
-{
-	IDVK_CHECK_RENDERPASS_IDLE();
-    assert(image->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-	image->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-}
-
-/**
- * 将深度模版图像布局转为采样布局
- */
-void VK_DepthStencilImageTransferDstToSampler(VKImage_t *image, int mask)
-{
-    IDVK_CHECK_RENDERPASS_IDLE();
-    assert(image->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageAspectFlags aspectFlags = 0;
-    if (mask & IA_DEPTH)
-        aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
-    if (mask & IA_STENCIL)
-        aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = aspectFlags;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = image->image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    image->layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-}
-
-/**
  * 拷贝当前颜色帧缓冲区图像到目标图像
  */
 void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY)
 {
-    IDVK_CHECK_RENDERPASS_IDLE();
-
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
-    VK_ImageToCopyDst(image);
-    VK_SwapchainColorImageToCopySrc();
+    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_FOR_COPY, cmd);
+
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 0, cmd);
 
     VkImageCopy imageCopy;
     VKZERO(imageCopy);
@@ -2840,77 +2423,16 @@ void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
 
     vkCmdCopyImage(cmd, vk_context.currentSwapchainImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageCopy);
 
-    VK_SwapchainColorImageToAttachment();
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0, cmd);
 
-    VK_ImageTransferDstToSampler(image);
-}
-
-static void VK_SwapchainImageToCopy2(VkCommandBuffer cmd)
-{
-	IDVK_CHECK_RENDERPASS_IDLE();
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = vk_context.currentSwapchainImage.image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = 0;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-}
-
-static void VK_SwapchainImageToAttachment2(VkCommandBuffer cmd)
-{
-	IDVK_CHECK_RENDERPASS_IDLE();
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = vk_context.currentSwapchainImage.image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    imageMemoryBarrier.dstAccessMask = 0;
-    imageMemoryBarrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-    vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0, cmd);
 }
 /**
  * 拷贝当前颜色帧缓冲区图像到缓冲区
  */
 void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, int x, int y, int width, int height, int offset, int cols, int rows, VkCommandBuffer cmd)
 {
-	IDVK_CHECK_RENDERPASS_IDLE();
-
-    VK_SwapchainImageToCopy2(cmd);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, IFC_SRC_AFTER_PRESENT, cmd);
 
     VkBufferImageCopy bufferImageCopy;
     VKZERO(bufferImageCopy);
@@ -2936,17 +2458,17 @@ void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, int x, int y, int w
 
     vkCmdCopyImageToBuffer(cmd, vk_context.currentSwapchainImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer->buffer, 1, &bufferImageCopy);
 
-    VK_SwapchainImageToAttachment2(cmd);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0, cmd);
 }
 
 void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, bool flipY)
 {
-	IDVK_CHECK_RENDERPASS_IDLE();
-
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
-    VK_ImageToCopyDst(image);
-    VK_SwapchainColorImageToCopySrc();
+    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_FOR_COPY, cmd);
+
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 0, cmd);
 
     VkImageBlit imageBlit;
     VKZERO(imageBlit);
@@ -2983,24 +2505,14 @@ void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
 
     vkCmdBlitImage(cmd, vk_context.currentSwapchainImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageBlit, VK_FILTER_LINEAR);
 
-    VK_SwapchainColorImageToAttachment();
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0, cmd);
 
-    VK_ImageTransferDstToSampler(image);
+    VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0, cmd);
 }
 
 static void VK_ResolveDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int mask)
 {
-	if(!vkCmdResolveImage2)
-		return;
-
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VK_DepthStencilImageToCopyDst(image, mask);
-    VK_SwapchainDepthStencilImageToCopySrc(&vk_context.currentSwapchainMSAADepthStencilImage, mask);
-
-    VkImageResolve2 imageResolve2;
-    VKZERO(imageResolve2);
-	imageResolve2.sType = VK_STRUCTURE_TYPE_IMAGE_RESOLVE_2;
 
     VkImageAspectFlags aspectFlags = 0;
     if (mask & IA_DEPTH)
@@ -3008,71 +2520,89 @@ static void VK_ResolveDepthStencilAttachmentImage(VKImage_t *image, int x, int y
     if (mask & IA_STENCIL)
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
-    VkImageSubresourceLayers srcSubresource;
-    VKZERO(srcSubresource);
-    srcSubresource.aspectMask = aspectFlags;
-    srcSubresource.mipLevel = 0;
-    srcSubresource.baseArrayLayer = 0;
-    srcSubresource.layerCount = 1;
+	if(vkCmdResolveImage2)
+	{
+        assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY, cmd);
 
-    VkImageSubresourceLayers dstSubresource;
-    VKZERO(dstSubresource);
-    dstSubresource.aspectMask = aspectFlags;
-    dstSubresource.mipLevel = 0;
-    dstSubresource.baseArrayLayer = 0;
-    dstSubresource.layerCount = 1;
+        VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
 
-    imageResolve2.srcOffset.x = x;
-    imageResolve2.srcOffset.y = y;
-    imageResolve2.srcOffset.z = 0;
-    imageResolve2.dstOffset.x = dstX;
-    imageResolve2.dstOffset.y = dstY;
-    imageResolve2.dstOffset.z = 0;
-    imageResolve2.extent.width = width;
-    imageResolve2.extent.height = height;
-    imageResolve2.extent.depth = 1;
-    imageResolve2.srcSubresource = srcSubresource;
-    imageResolve2.dstSubresource = dstSubresource;
+        VkImageResolve2 imageResolve2;
+        VKZERO(imageResolve2);
+	    imageResolve2.sType = VK_STRUCTURE_TYPE_IMAGE_RESOLVE_2;
 
-	VkResolveImageInfo2 resolveInfo2;
-	VKZERO(resolveInfo2);
-	resolveInfo2.sType = VK_STRUCTURE_TYPE_RESOLVE_IMAGE_INFO_2;
-	resolveInfo2.srcImage = vk_context.currentSwapchainMSAADepthStencilImage.image;
-	resolveInfo2.srcImageLayout = vk_context.currentSwapchainMSAADepthStencilImage.layout;
-	resolveInfo2.dstImage = image->image;
-	resolveInfo2.dstImageLayout = image->layout;
-	resolveInfo2.regionCount = 1;
-	resolveInfo2.pRegions = &imageResolve2;
+        VkImageSubresourceLayers srcSubresource;
+        VKZERO(srcSubresource);
+        srcSubresource.aspectMask = aspectFlags;
+        srcSubresource.mipLevel = 0;
+        srcSubresource.baseArrayLayer = 0;
+        srcSubresource.layerCount = 1;
 
-    vkCmdResolveImage2(cmd, &resolveInfo2);
+        VkImageSubresourceLayers dstSubresource;
+        VKZERO(dstSubresource);
+        dstSubresource.aspectMask = aspectFlags;
+        dstSubresource.mipLevel = 0;
+        dstSubresource.baseArrayLayer = 0;
+        dstSubresource.layerCount = 1;
 
-    VK_SwapchainDepthStencilImageToAttachment(&vk_context.currentSwapchainMSAADepthStencilImage, mask);
-    VK_DepthStencilImageTransferDstToSampler(image, mask);
+        imageResolve2.srcOffset.x = x;
+        imageResolve2.srcOffset.y = y;
+        imageResolve2.srcOffset.z = 0;
+        imageResolve2.dstOffset.x = dstX;
+        imageResolve2.dstOffset.y = dstY;
+        imageResolve2.dstOffset.z = 0;
+        imageResolve2.extent.width = width;
+        imageResolve2.extent.height = height;
+        imageResolve2.extent.depth = 1;
+        imageResolve2.srcSubresource = srcSubresource;
+        imageResolve2.dstSubresource = dstSubresource;
+
+	    VkResolveImageInfo2 resolveInfo2;
+	    VKZERO(resolveInfo2);
+	    resolveInfo2.sType = VK_STRUCTURE_TYPE_RESOLVE_IMAGE_INFO_2;
+	    resolveInfo2.srcImage = vk_context.currentSwapchainMSAADepthStencilImage.image;
+	    resolveInfo2.srcImageLayout = vk_context.currentSwapchainMSAADepthStencilImage.layout;
+	    resolveInfo2.dstImage = image->image;
+	    resolveInfo2.dstImageLayout = image->layout;
+	    resolveInfo2.regionCount = 1;
+	    resolveInfo2.pRegions = &imageResolve2;
+
+        vkCmdResolveImage2(cmd, &resolveInfo2);
+
+        VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, aspectFlags, 0, cmd);
+
+	    VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, aspectFlags, 0, cmd);
+	}
+    else
+    {
+        assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+	    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, aspectFlags, 0, cmd);
+    }
 }
 
 void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int mask)
 {
-	IDVK_CHECK_RENDERPASS_IDLE();
-
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
     if (VKMSAA_ENABLED)
     {
         VK_ResolveDepthStencilAttachmentImage(image, x, y, width, height, dstX, dstY, mask);
         return;
     }
 
-    VK_DepthStencilImageToCopyDst(image, mask);
-    VK_SwapchainDepthStencilImageToCopySrc(&vk_context.currentSwapchainDepthStencilImage, mask);
-
-    VkImageCopy imageCopy;
-    VKZERO(imageCopy);
+    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
     VkImageAspectFlags aspectFlags = 0;
     if (mask & IA_DEPTH)
         aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
     if (mask & IA_STENCIL)
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
+
+    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY, cmd);
+
+    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
+
+    VkImageCopy imageCopy;
+    VKZERO(imageCopy);
 
     VkImageSubresourceLayers srcSubresource;
     VKZERO(srcSubresource);
@@ -3102,27 +2632,28 @@ void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
 
     vkCmdCopyImage(cmd, vk_context.currentSwapchainDepthStencilImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageCopy);
 
-    VK_SwapchainDepthStencilImageToAttachment(&vk_context.currentSwapchainDepthStencilImage, mask);
-    VK_DepthStencilImageTransferDstToSampler(image, mask);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, aspectFlags, 0, cmd);
+
+    VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, aspectFlags, 0, cmd);
 }
 
 void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, int mask, bool flipY)
 {
-	IDVK_CHECK_RENDERPASS_IDLE();
-
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VK_DepthStencilImageToCopyDst(image, mask);
-    VK_SwapchainDepthStencilImageToCopySrc(&vk_context.currentSwapchainDepthStencilImage, mask);
-
-    VkImageBlit imageBlit;
-    VKZERO(imageBlit);
 
     VkImageAspectFlags aspectFlags = 0;
     if (mask & IA_DEPTH)
         aspectFlags |= VK_IMAGE_ASPECT_DEPTH_BIT;
     if (mask & IA_STENCIL)
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
+
+    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY, cmd);
+
+    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
+
+    VkImageBlit imageBlit;
+    VKZERO(imageBlit);
 
     VkImageSubresourceLayers srcSubresource;
     VKZERO(srcSubresource);
@@ -3156,8 +2687,9 @@ void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
 
     vkCmdBlitImage(cmd, vk_context.currentSwapchainDepthStencilImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageBlit, VK_FILTER_NEAREST);
 
-    VK_SwapchainDepthStencilImageToAttachment(&vk_context.currentSwapchainDepthStencilImage, mask);
-    VK_DepthStencilImageTransferDstToSampler(image, mask);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, aspectFlags, 0, cmd);
+
+    VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, aspectFlags, 0, cmd);
 }
 
 /**
@@ -3293,7 +2825,7 @@ int VK_BeginFrame()
     // 重置并开始当前帧的命令缓冲区
     VK_BeginCommandBuffer();
     // 发送将交换链图像布局转为附件布局命令
-    VK_SwapchainColorImageToAttachment();
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0, vk_context.currentFrameCommandBuffer);
     // 重置为使用初始渲染通道
     vk_context.renderPassStage = RSS_NONE;
     // 发送开始主渲染通道的命令
@@ -3310,7 +2842,7 @@ void VK_EndFrame()
     // 发送结束主渲染通道命令
     //VK_EndRenderPass();
     // 发送将交换链图像布局转为呈现布局命令
-    VK_SwapchainImageToPresent();
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0, vk_context.currentFrameCommandBuffer);
     // 结束当前使用的命令缓冲区
     VK_EndCommandBuffer();
     // 呈现
@@ -4191,85 +3723,11 @@ void VK_Clear(int mask, float r, float g, float b, float a, float depth, int ste
     vkCmdClearAttachments(vk_context.currentFrameCommandBuffer, numClearAttachments, clearAttachments, 1, &clearRect);
 }
 
-static void VK_SwapchainColorImageToTransferDst()
-{
-    if (vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-        return;
-
-	IDVK_CHECK_RENDERPASS_IDLE();
-    assert(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = vk_context.currentSwapchainImage.image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = 0;
-    imageMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.oldLayout = vk_context.currentSwapchainImage.layout;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, 
-		VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-	vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-}
-
-static void VK_SwapchainColorImageToAttachment2()
-{
-    if (vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-        return;
-
-	IDVK_CHECK_RENDERPASS_IDLE();
-    assert(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
-
-    VkImageSubresourceRange subresourceRange;
-    VKZERO(subresourceRange);
-    subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    subresourceRange.baseMipLevel = 0;
-    subresourceRange.levelCount = 1;
-    subresourceRange.baseArrayLayer = 0;
-    subresourceRange.layerCount = 1;
-
-    VkImageMemoryBarrier imageMemoryBarrier;
-    VKZERO(imageMemoryBarrier);
-    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.image = vk_context.currentSwapchainImage.image;
-    imageMemoryBarrier.subresourceRange = subresourceRange;
-    imageMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    imageMemoryBarrier.dstAccessMask = 0;
-    imageMemoryBarrier.oldLayout = vk_context.currentSwapchainImage.layout;
-    imageMemoryBarrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-    vkCmdPipelineBarrier(cmd, 
-		VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &imageMemoryBarrier);
-	vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-}
-
 void VK_ClearSwapchainColorImage(float r, float g, float b, float a)
 {
-	IDVK_CHECK_RENDERPASS_IDLE();
-
-	VK_SwapchainColorImageToTransferDst();
-
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
+
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_BEFORE_RENDERPASS, cmd);
 
     VkImageSubresourceRange subresourceRange;
     VKZERO(subresourceRange);
@@ -4288,7 +3746,7 @@ void VK_ClearSwapchainColorImage(float r, float g, float b, float a)
 
 	vkCmdClearColorImage(cmd, vk_context.currentSwapchainImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &subresourceRange);
 
-	VK_SwapchainColorImageToAttachment2();
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_BEFORE_RENDERPASS, cmd);
 }
 
 /**
@@ -5059,6 +4517,167 @@ void VK_RecreateNewSwapchain()
     VK_CreateSwapchain();
     // 创建交换链帧缓冲区
     VK_CreateSwapchainFramebuffers();
+}
+
+void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectFlags, int flags, VkCommandBuffer cmd)
+{
+	IDVK_CHECK_RENDERPASS_IDLE();
+
+	if(image->layout == newLayout)
+		return;
+
+	assert(image->layout == oldLayout);
+
+    if (aspectFlags == 0)
+        aspectFlags = image->aspectFlags;
+
+    VkAccessFlags srcAccess = 0; // 等待的写入操作
+    VkAccessFlags dstAccess = 0; // 之后的读取操作
+	VkPipelineStageFlags srcStages = 0;
+	VkPipelineStageFlags dstStages = 0;
+
+	switch(image->layout)
+	{
+		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: // 源布局是颜色附件
+	        if (flags & IFC_DST_BEFORE_RENDERPASS)
+	        {
+	            srcAccess = 0; // 无写入码
+	            srcStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
+	        }
+	        else
+	        {
+	            srcAccess = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; // 颜色附件写入码
+	            srcStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT; // 颜色附件输出阶段
+	        }
+			break;
+		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL: // 源布局是深度模版附件
+		case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL: // 源布局是深度附件
+	        if (flags & IFC_ATTACHMENT_WRITE_ONLY)
+	        {
+	            srcAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; // 深度模版附件写入码
+	        }
+	        else
+	        {
+	            srcAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; // 深度模版附件读写码
+	        }
+			srcStages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT; // 早期/后期片段测试阶段
+			break;
+		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: // 源布局是着色器只读
+		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL: // 源布局是深度模版着色器只读
+	        if (flags & IFC_DST_HOST)
+	        {
+	            srcAccess = 0; // 无写入码
+	            srcStages = VK_PIPELINE_STAGE_HOST_BIT; // 主机映射阶段
+	        }
+	        else
+	        {
+	            srcAccess = VK_ACCESS_SHADER_READ_BIT; // 共享读取码
+	            srcStages = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; // 片段着色器截断
+	        }
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: // 源布局是传输源
+			srcAccess = VK_ACCESS_TRANSFER_READ_BIT; // 传输读取码
+			srcStages = VK_PIPELINE_STAGE_TRANSFER_BIT; // 数据传输阶段
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: // 源布局是传输目标
+			srcAccess = VK_ACCESS_TRANSFER_WRITE_BIT; // 传输写入码
+			srcStages = VK_PIPELINE_STAGE_TRANSFER_BIT; // 数据传输阶段
+			break;
+		case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR: // 源布局是呈现源
+	        if (flags & IFC_SRC_AFTER_PRESENT)
+	        {
+	            srcAccess = 0; // 无写入码
+	            srcStages = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT; // 管线结束阶段
+	        }
+			else // 如果新布局是颜色附件
+			{
+				srcAccess = 0; // 无写入码
+				srcStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
+			}
+			break;
+		case VK_IMAGE_LAYOUT_UNDEFINED: // 源布局是未定义
+			srcAccess = 0; // 无写入码
+			if(flags & IFC_DST_FOR_COPY) // 如果是用于复制
+			{
+			    srcStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
+			}
+			else // 如果是用于传输
+			{
+			    srcStages = VK_PIPELINE_STAGE_HOST_BIT; // 主机映射阶段
+			}
+			break;
+		default:
+			break;
+	}
+
+	switch(newLayout)
+	{
+		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: // 目标布局是颜色附件
+	        if (flags & IFC_SRC_BEFORE_RENDERPASS)
+	        {
+	            dstAccess = 0; // 无读取码
+	            dstStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
+	        }
+	        else
+	        {
+	            dstAccess = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; // 颜色附件写入码
+	            dstStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT; // 颜色附件输出阶段
+	        }
+			break;
+		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL: // 目标布局是深度模版附件
+		case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL: // 目标布局是深度附件
+			dstAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; // 深度模版读写码
+			dstStages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT; // 早期/后期片段测试阶段
+			break;
+		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: // 目标布局是着色器只读
+		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL: // 目标布局是深度模版着色器只读
+			dstAccess = VK_ACCESS_SHADER_READ_BIT; // 着色器只读码
+			dstStages = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; // 片段着色器阶段
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: // 目标布局是传输源
+			dstAccess = VK_ACCESS_TRANSFER_READ_BIT; // 传输读取码
+			dstStages = VK_PIPELINE_STAGE_TRANSFER_BIT; // 数据传输阶段
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: // 目标布局是传输目标
+			dstAccess = VK_ACCESS_TRANSFER_WRITE_BIT; // 传输写入码
+			dstStages = VK_PIPELINE_STAGE_TRANSFER_BIT; // 数据传输阶段
+			break;
+		case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR: // 目标布局是呈现源
+			dstAccess = 0; // 无读取码
+			dstStages = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT; // 管线结束阶段
+			break;
+		default:
+			break;
+	}
+
+	int layerCount = image->cubeMap ? 6 : image->layers;
+
+    VkImageSubresourceRange subresourceRange;
+    //VKZERO(subresourceRange);
+    subresourceRange.aspectMask = aspectFlags;
+    subresourceRange.baseMipLevel = 0;
+    subresourceRange.levelCount = image->mipLevels;
+    subresourceRange.baseArrayLayer = 0;
+    subresourceRange.layerCount = layerCount;
+
+    VkImageMemoryBarrier imageMemoryBarrier;
+    VKZERO(imageMemoryBarrier);
+    imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    imageMemoryBarrier.image = image->image;
+    imageMemoryBarrier.subresourceRange = subresourceRange;
+    imageMemoryBarrier.srcAccessMask = srcAccess;
+    imageMemoryBarrier.dstAccessMask = dstAccess;
+    imageMemoryBarrier.oldLayout = image->layout;
+    imageMemoryBarrier.newLayout = newLayout;
+
+    vkCmdPipelineBarrier(cmd, 
+			srcStages,
+			dstStages, 
+			0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
+
+	image->layout = newLayout;
 }
 
 /**
