@@ -228,7 +228,7 @@ static void R_VK_ShrinkBufferQueue(VKBufferQueue_t *cache) {
 			R_VK_FreeBufferBlock(&cache->list[i]);
 			R_VK_DestroyBuffer(cache->list[i].handle);
 		}
-		Sys_Printf("[Vulkan]: Shrink stage buffer %d blocks\n", cache->num - 1);
+		Sys_Printf("[Vulkan]: Shrink staging buffer %d blocks\n", cache->num - 1);
 		cache->num = 1;
 	}
 }
@@ -342,11 +342,24 @@ void R_VK_InitBuffer(void)
 
 static void R_VK_PrintBuffer(void)
 {
-	common->Printf("[Vulkan]: Vertex buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxVertexAllocation, vk_buffer.counter.c_maxVertexBlock);
-	common->Printf("[Vulkan]: Index buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxIndexAllocation, vk_buffer.counter.c_maxIndexBlock);
-	common->Printf("[Vulkan]: Uniform buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxUniformAllocation, vk_buffer.counter.c_maxUniformBlock);
-	common->Printf("[Vulkan]: Write staging buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxWriteStagingAllocation, vk_buffer.counter.c_maxWriteStagingBlock);
-	common->Printf("[Vulkan]: Read staging buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxReadStagingAllocation, vk_buffer.counter.c_maxReadStagingBlock);
+	idStr str;
+
+	str.AppendFormat("Vertex buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxVertexAllocation, vk_buffer.counter.c_maxVertexBlock);
+	str.AppendFormat("Index buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxIndexAllocation, vk_buffer.counter.c_maxIndexBlock);
+	str.AppendFormat("Uniform buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxUniformAllocation, vk_buffer.counter.c_maxUniformBlock);
+	str.AppendFormat("Write staging buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxWriteStagingAllocation, vk_buffer.counter.c_maxWriteStagingBlock);
+	str.AppendFormat("Read staging buffer max used memory=%d, max used block=%d\n", vk_buffer.counter.c_maxReadStagingAllocation, vk_buffer.counter.c_maxReadStagingBlock);
+
+	for(int m = 0; m < NUM_INFLIGHT_FRAME; m++)
+	{
+		str.AppendFormat("Vertex buffer %d: used memory=%d, used block=%d\n", m, vk_buffer.vertexBuffers[m].usedMemory, vk_buffer.vertexBuffers[m].num);
+		str.AppendFormat("Index buffer %d: used memory=%d, used block=%d\n", m, vk_buffer.indexBuffers[m].usedMemory, vk_buffer.indexBuffers[m].num);
+		str.AppendFormat("Uniform buffer %d: used memory=%d, used block=%d\n", m, vk_buffer.uniformBuffers[m].usedMemory, vk_buffer.uniformBuffers[m].num);
+		str.AppendFormat("Write staging %d: used memory=%d, used block=%d\n", m, vk_buffer.stagingUploadBuffer.buffers[m].blocks.usedMemory, vk_buffer.stagingUploadBuffer.buffers[m].blocks.num);
+		str.AppendFormat("Read staging buffer %d: used memory=%d, used block=%d\n", m, vk_buffer.stagingReadBuffer.buffers[m].blocks.usedMemory, vk_buffer.stagingReadBuffer.buffers[m].blocks.num);
+	}
+
+	common->Printf("%s", str.c_str());
 }
 
 static void R_VK_FreeStagingBuffer(VKStagingBuffer_t *sbuffer)
