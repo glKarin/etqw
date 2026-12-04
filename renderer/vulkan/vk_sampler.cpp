@@ -59,7 +59,7 @@ VkSampler R_VK_AllocSampler(bool minLinear, bool magLinear, bool mipmapLinear, i
 
 bool R_VK_FindSamplerKey(VkSampler sampler, VKSamplerKey_t *key)
 {
-    VKMAP_FOREACH(VkSampler, VKSamplerKey_t, vk_backend.samplerPool)
+    VKMAP_FOREACH(VkSampler, VKSamplerKey_t, vk_backend.samplerPool, i)
     {
         if (vk_backend.samplerPool.list[i] == sampler)
         {
@@ -75,7 +75,7 @@ void R_VK_ListSampler(const idCmdArgs &)
     common->Printf("Sampler pool usage: %d/%d\n", vk_backend.samplerPool.num, vk_backend.samplerPool.size);
 
     VKSamplerKey_t *key;
-    VKMAP_FOREACH(VkSampler, VKSamplerKey_t, vk_backend.samplerPool)
+    VKMAP_FOREACH(VkSampler, VKSamplerKey_t, vk_backend.samplerPool, i)
     {
         key = &vk_backend.samplerPool.keys[i];
         common->Printf("%3d: %p -> filter: min=%s, mag=%s, mipmap=%s; repeat: x=%s, y=%s, z=%s; compare depth=%s; max lod=%f\n", i + 1, vk_backend.samplerPool.list[i],

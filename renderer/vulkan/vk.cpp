@@ -10,9 +10,6 @@
 
 #define VKCONTEXT_ALLOCATOR vk_context.allocator
 
-#define IDVK_DESCRIPTOR_POOL_SIZE_UBO (IDVK_MAX_DESCRIPTOR_POOL_SETS * VKBINDING_UBO_NUM) // vertex shader + fragment shader
-#define IDVK_DESCRIPTOR_POOL_SIZE_SAMPLER (IDVK_MAX_DESCRIPTOR_POOL_SETS * VKBINDING_MAX_TRXTURE_UNITS) // max texture units in fragment shader
-
 #if IDVK_CONTAINER_SIZE_CONFIG
 
 #define IDVK_PILELINE_INIT_SIZE ( r_vkContextPipelineSize.GetInteger() )
@@ -242,6 +239,13 @@ void VK_GetPhysicalDeviceInfo(VkPhysicalDevice physicalDevice)
 
     vk_context.physicalDeviceProperties = physicalDeviceProperties;
     vk_context.physicalDeviceFeatures = physicalDeviceFeatures;
+
+    Sys_Printf("Check memory features: \n");
+    VkPhysicalDeviceMemoryProperties memProperties;
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
+    for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
+        Sys_Printf("%2u: %s, %llu, %s\n", i, VK_BitToName_VkMemoryPropertyFlagBits(memProperties.memoryTypes[i].propertyFlags), (unsigned long long)memProperties.memoryHeaps[memProperties.memoryTypes[i].heapIndex].size, VK_BitToName_VkMemoryHeapFlagBits(memProperties.memoryHeaps[memProperties.memoryTypes[i].heapIndex].flags));
+    }
 }
 
 /**
@@ -1824,7 +1828,7 @@ VKHandle_t VK_CreateDescriptorSet(VkDescriptorSet **descriptorSet, VkDescriptorP
     VkResult result = vkAllocateDescriptorSets(vk_context.device, &descriptorSetAllocateInfo, *descriptorSet);
 	if(result == VK_ERROR_OUT_OF_POOL_MEMORY)
 	{
-		VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.currentDescriptorPool)
+		VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.currentDescriptorPool, i)
 		{
 			if(*descriptorPool == vk_context.currentDescriptorPool.list[i].descriptorPool)
 			{
@@ -1857,7 +1861,7 @@ VKHandle_t VK_CreateDescriptorSet(VkDescriptorSet **descriptorSet, VkDescriptorP
     VkResult result = vkAllocateDescriptorSets(vk_context.device, &descriptorSetAllocateInfo, *descriptorSet);
     if(result == VK_ERROR_OUT_OF_POOL_MEMORY)
     {
-        VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.currentStaticDescriptorPool)
+        VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.currentStaticDescriptorPool, i)
         {
             if(*descriptorPool == vk_context.currentStaticDescriptorPool.list[i].descriptorPool)
             {
@@ -2769,7 +2773,7 @@ void VK_ResetDescriptorPool()
     VkResult result;
     VKDescriptorPool_t *pool;
 
-    VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.currentDescriptorPool)
+    VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.currentDescriptorPool, i)
     {
         pool = &vk_context.currentDescriptorPool.list[i];
 
@@ -3019,7 +3023,7 @@ VKHandle_t VK_AllocImageView(VkImageView **imageView)
 VKHandle_t VK_AllocImage(VKImage_t **image)
 {
 	VKASSERT_THREAD;
-    VKPOOL_ALLOC(VKImage_t, vk_context.images);
+    VKPOOL2_ALLOC(VKImage_t, vk_context.images);
 
 	if(image)
 		*image = _vkc_value;
@@ -3032,7 +3036,7 @@ VKHandle_t VK_AllocImage(VKImage_t **image)
 VKHandle_t VK_AllocBuffer(VKBuffer_t **buffer)
 {
 	VKASSERT_THREAD;
-    VKPOOL_ALLOC(VKBuffer_t, vk_context.buffers);
+    VKPOOL2_ALLOC(VKBuffer_t, vk_context.buffers);
 
 	if(buffer)
 		*buffer = _vkc_value;
@@ -3097,7 +3101,7 @@ VKHandle_t VK_AllocFramebuffer(VKFramebuffer_t **framebuffer)
 VKHandle_t VK_AllocQueryPool(VKQueryPool_t **queryPool)
 {
 	VKASSERT_THREAD;
-    VKPOOL_ALLOC(VKQueryPool_t, vk_context.querys);
+    VKPOOL2_ALLOC(VKQueryPool_t, vk_context.querys);
 
 	if(queryPool)
 		*queryPool = _vkc_value;
@@ -3130,7 +3134,7 @@ void VK_SetObjectName(int objType, uint64_t handle, const char* name)
 void VK_DebugObjects()
 {
 #define SET_DEBUG_NAME(type, obj, name) VK_SetObjectName(VK_OBJECT_TYPE_##type, (uint64_t)vk_context.obj, name)
-#define SET_DEBUG_VNAME(type, obj, ...) { idStr::snPrintf(buffer, sizeof(buffer), __VA_ARGS__); VK_SetObjectName(VK_OBJECT_TYPE_##type, (uint64_t)vk_context.obj, buffer); }
+#define SET_DEBUG_VNAME(type, obj, ...) { snprintf(buffer, sizeof(buffer), __VA_ARGS__); VK_SetObjectName(VK_OBJECT_TYPE_##type, (uint64_t)vk_context.obj, buffer); }
     char buffer[256];
 
     SET_DEBUG_NAME(INSTANCE, instance, "main::instance");
@@ -3870,8 +3874,7 @@ VkAllocationCallbacks * VK_GetAllocator()
  */
 static void VK_DestroySamplers()
 {
-    Sys_Printf("Destroy samplers: %d/%d\n", vk_context.samplers.num, vk_context.samplers.size);
-    VKLIST_FOREACH(VkSampler, vk_context.samplers)
+    VKLIST_FOREACH(VkSampler, vk_context.samplers, i)
     {
         vkDestroySampler(vk_context.device, vk_context.samplers.list[i], VKCONTEXT_ALLOCATOR);
     }
@@ -3884,13 +3887,12 @@ static void VK_DestroySamplers()
  */
 static void VK_DestroyImageViews()
 {
-    Sys_Printf("Destroy image views: %d/%d\n", vk_context.imageViews.num, vk_context.imageViews.size);
-    VKLIST_FOREACH(VkImageView, vk_context.imageViews)
+    VKLIST_FOREACH(VkImageView, vk_context.imageViews, i)
     {
         vkDestroyImageView(vk_context.device, vk_context.imageViews.list[i], VKCONTEXT_ALLOCATOR);
     }
 
-    VKLIST_FREE(VkSampler, vk_context.imageViews);
+    VKLIST_FREE(VkImageView, vk_context.imageViews);
 }
 
 /**
@@ -3907,8 +3909,7 @@ static void VK_DestroyPipelineCache()
  */
 static void VK_DestroyFences()
 {
-    Sys_Printf("Destroy fences: %d/%d\n", vk_context.fences.num, vk_context.fences.size);
-    VKLIST_FOREACH(VkFence, vk_context.fences)
+    VKLIST_FOREACH(VkFence, vk_context.fences, i)
     {
         vkDestroyFence(vk_context.device, vk_context.fences.list[i], VKCONTEXT_ALLOCATOR);
     }
@@ -3921,8 +3922,7 @@ static void VK_DestroyFences()
  */
 static void VK_DestroyRenderPasses()
 {
-    Sys_Printf("Destroy render passes: %d/%d\n", vk_context.renderPasses.num, vk_context.renderPasses.size);
-    VKPTRLIST_FOREACH(VKRenderPass_t, vk_context.renderPasses)
+    VKPTRLIST_FOREACH(VKRenderPass_t, vk_context.renderPasses, i)
     {
         vkDestroyRenderPass(vk_context.device, vk_context.renderPasses.list[i]->renderPass, VKCONTEXT_ALLOCATOR);
     }
@@ -3935,8 +3935,7 @@ static void VK_DestroyRenderPasses()
  */
 static void VK_DestroyFramebuffers()
 {
-    Sys_Printf("Destroy framebuffers: %d/%d\n", vk_context.framebuffers.num, vk_context.framebuffers.size);
-    VKPTRLIST_FOREACH(VKFramebuffer_t, vk_context.framebuffers)
+    VKPTRLIST_FOREACH(VKFramebuffer_t, vk_context.framebuffers, i)
     {
         vkDestroyFramebuffer(vk_context.device, vk_context.framebuffers.list[i]->framebuffer, VKCONTEXT_ALLOCATOR);
     }
@@ -3964,8 +3963,7 @@ static void VK_DestroyCommandPool(VKCommandPool_t *commandPool)
  */
 static void VK_DestroyCommandPools()
 {
-    Sys_Printf("Destroy command pools: %d/%d\n", vk_context.commandPools.num, vk_context.commandPools.size);
-    VKPTRLIST_FOREACH(VKCommandPool_t, vk_context.commandPools)
+    VKPTRLIST_FOREACH(VKCommandPool_t, vk_context.commandPools, i)
     {
         VK_DestroyCommandPool(vk_context.commandPools.list[i]);
     }
@@ -3978,8 +3976,7 @@ static void VK_DestroyCommandPools()
  */
 static void VK_DestroyShaders()
 {
-    Sys_Printf("Destroy shaders: %d/%d\n", vk_context.shaders.num, vk_context.shaders.size);
-    VKLIST_FOREACH(VkShaderModule, vk_context.shaders)
+    VKLIST_FOREACH(VkShaderModule, vk_context.shaders, i)
     {
         vkDestroyShaderModule(vk_context.device, vk_context.shaders.list[i], VKCONTEXT_ALLOCATOR);
     }
@@ -4004,8 +4001,7 @@ static void VK_DestroyDescriptors()
 {
 	for(int m = 0; m < NUM_INFLIGHT_FRAME; m++)
 	{
-        Sys_Printf("Destroy descriptor pools(%d): %d/%d\n", m, vk_context.descriptorPools[m].num, vk_context.descriptorPools[m].size);
-	    VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.descriptorPools[m])
+	    VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.descriptorPools[m], i)
 	    {
 	        vkDestroyDescriptorPool(vk_context.device, vk_context.descriptorPools[m].list[i].descriptorPool, VKCONTEXT_ALLOCATOR);
 	    }
@@ -4110,7 +4106,7 @@ void VK_FreeImage(VKHandle_t handle)
     {
         VK_DestroyImage(image);
 
-        VKPOOL_FREESLOT(VKImage_t, vk_context.images, handle);
+        VKPOOL2_FREESLOT(VKImage_t, vk_context.images, handle);
     }
 }
 
@@ -4122,7 +4118,7 @@ VKHandle_t VK_FindImageHandle(VKImage_t *image)
     if (!image)
         return VKHANDLE_INVALID;
 
-    VKPOOL_FOREACH(VKImage_t, vk_context.images)
+    VKPOOL_FOREACH(VKImage_t, vk_context.images, i)
     {
         if (image == vk_context.images.list[i])
         {
@@ -4153,8 +4149,7 @@ static void VK_DestroyImages()
 {
     VKImage_t *image;
 
-    Sys_Printf("Destroy images: %d/%d\n", vk_context.images.num, vk_context.images.size);
-    VKPOOL_FOREACH(VKImage_t, vk_context.images)
+    VKPOOL_FOREACH(VKImage_t, vk_context.images, i)
     {
         image = vk_context.images.list[i];
         if (!image)
@@ -4163,7 +4158,7 @@ static void VK_DestroyImages()
         VK_DestroyImage(image);
     }
 
-    VKPOOL_FREE(VKImage_t, vk_context.images);
+    VKPOOL2_FREE(VKImage_t, vk_context.images);
 }
 
 /**
@@ -4204,7 +4199,7 @@ void VK_FreeBuffer(VKHandle_t handle)
     {
         VK_DestroyBuffer(buffer);
 
-        VKPOOL_FREESLOT(VKBuffer_t, vk_context.buffers, handle);
+        VKPOOL2_FREESLOT(VKBuffer_t, vk_context.buffers, handle);
     }
 }
 
@@ -4216,7 +4211,7 @@ VKHandle_t VK_FindBufferHandle(VKBuffer_t *buffer)
     if (!buffer)
         return VKHANDLE_INVALID;
 
-    VKPOOL_FOREACH(VKImage_t, vk_context.buffers)
+    VKPOOL_FOREACH(VKBuffer_t, vk_context.buffers, i)
     {
         if (buffer == vk_context.buffers.list[i])
         {
@@ -4247,8 +4242,7 @@ static void VK_DestroyBuffers()
 {
     VKBuffer_t *buffer;
 
-    Sys_Printf("Destroy buffers: %d/%d\n", vk_context.buffers.num, vk_context.buffers.size);
-    VKPOOL_FOREACH(VKBuffer_t, vk_context.buffers)
+    VKPOOL_FOREACH(VKBuffer_t, vk_context.buffers, i)
     {
         buffer = vk_context.buffers.list[i];
         if (!buffer)
@@ -4257,7 +4251,7 @@ static void VK_DestroyBuffers()
         VK_DestroyBuffer(buffer);
     }
 
-    VKPOOL_FREE(VKBuffer_t, vk_context.buffers);
+    VKPOOL2_FREE(VKBuffer_t, vk_context.buffers);
 }
 
 /**
@@ -4276,8 +4270,7 @@ static void VK_DestroyQueryPools()
 {
     VKQueryPool_t *query;
 
-    Sys_Printf("Destroy query pools: %d/%d\n", vk_context.querys.num, vk_context.querys.size);
-    VKPOOL_FOREACH(VKQueryPool_t, vk_context.querys)
+    VKPOOL_FOREACH(VKQueryPool_t, vk_context.querys, i)
     {
         query = vk_context.querys.list[i];
         if (!query)
@@ -4286,7 +4279,7 @@ static void VK_DestroyQueryPools()
         VK_DestroyQueryPool(query);
     }
 
-    VKPOOL_FREE(VKQueryPool_t, vk_context.querys);
+    VKPOOL2_FREE(VKQueryPool_t, vk_context.querys);
 }
 
 /**
@@ -4307,7 +4300,7 @@ void VK_FreeQueryPool(VKHandle_t handle)
     {
         VK_DestroyQueryPool(query);
 
-        VKPOOL_FREESLOT(VKQueryPool_t, vk_context.querys, handle);
+        VKPOOL2_FREESLOT(VKQueryPool_t, vk_context.querys, handle);
     }
 }
 
@@ -4362,9 +4355,7 @@ static void VK_DestroyPipelineLayout(VKPipelineLayout_t *pipelineLayout)
  */
 static void VK_DestroyPipelineLayouts()
 {
-    Sys_Printf("Destroy pipeline layouts: %d/%d\n", vk_context.pipelineLayouts.num, vk_context.pipelineLayouts.size);
-
-    VKPTRLIST_FOREACH(VKPipelineLayout_t, vk_context.pipelineLayouts)
+    VKPTRLIST_FOREACH(VKPipelineLayout_t, vk_context.pipelineLayouts, i)
     {
         VK_DestroyPipelineLayout(vk_context.pipelineLayouts.list[i]);
     }
@@ -4388,9 +4379,7 @@ static void VK_DestroyPipeline(VKPipeline_t *pipeline)
  */
 static void VK_DestroyPipelines()
 {
-    Sys_Printf("Destroy pipelines: %d/%d\n", vk_context.pipelines.num, vk_context.pipelines.size);
-
-    VKPTRLIST_FOREACH(VKPipeline_t, vk_context.pipelines)
+    VKPTRLIST_FOREACH(VKPipeline_t, vk_context.pipelines, i)
     {
         VK_DestroyPipeline(vk_context.pipelines.list[i]);
     }
@@ -4445,6 +4434,45 @@ static void VK_DestroyInstance()
     {
         vkDestroyInstance(vk_context.instance, VKCONTEXT_ALLOCATOR);
         vk_context.instance = VK_NULL_HANDLE;
+    }
+}
+
+void VK_FreeShaderObject(VkShaderModule shader)
+{
+    if (VK_NULL_HANDLE != shader)
+    {
+        VKLIST_FINDINDEX(VkShaderModule, vk_context.shaders, shader, VKCMP_EQUALS);
+        if (_vkc_index != -1)
+        {
+            VKLIST_FREESLOT(VkShaderModule, vk_context.shaders, _vkc_index);
+            vkDestroyShaderModule(vk_context.device, shader, VKCONTEXT_ALLOCATOR);
+        }
+    }
+}
+
+void VK_FreePipelineLayoutObject(VKPipelineLayout_t *pipelineLayout)
+{
+    if (pipelineLayout)
+    {
+        VKPTRLIST_FINDINDEX(VKPipelineLayout_t, vk_context.pipelineLayouts, pipelineLayout, VKCMP_EQUALS);
+        if (_vkc_index != -1)
+        {
+            VK_DestroyPipelineLayout(pipelineLayout);
+            VKPTRLIST_FREESLOT(VKPipelineLayout_t, vk_context.pipelineLayouts, _vkc_index);
+        }
+    }
+}
+
+void VK_FreePipelineObject(VKPipeline_t *pipeline)
+{
+    if (pipeline)
+    {
+        VKPTRLIST_FINDINDEX(VKPipeline_t, vk_context.pipelines, pipeline, VKCMP_EQUALS);
+        if (_vkc_index != -1)
+        {
+            VK_DestroyPipeline(pipeline);
+            VKPTRLIST_FREESLOT(VKPipeline_t, vk_context.pipelines, _vkc_index);
+        }
     }
 }
 
@@ -4680,6 +4708,53 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 	image->layout = newLayout;
 }
 
+char * VK_DebugContext(void)
+{
+	char *str = VKSTR();
+
+    VKSTR_APPEND(str, "Frame: %u\n", vk_context.frameIndex);
+    VKSTR_APPEND(str, "Image index: %d/%d\n", vk_context.swapchain.imageIndex, vk_context.swapchain.numImages);
+    VKSTR_APPEND(str, "Sample count: %d\n", vk_context.multiSample);
+    VKSTR_APPEND(str, "Samplers: %d/%d\n", vk_context.samplers.num, vk_context.samplers.size);
+    VKSTR_APPEND(str, "Image views: %d/%d\n", vk_context.imageViews.num, vk_context.imageViews.size);
+    VKSTR_APPEND(str, "Fences: %d/%d\n", vk_context.fences.num, vk_context.fences.size);
+    VKSTR_APPEND(str, "Render passes: %d/%d\n", vk_context.renderPasses.num, vk_context.renderPasses.size);
+    VKSTR_APPEND(str, "Framebuffers: %d/%d\n", vk_context.framebuffers.num, vk_context.framebuffers.size);
+    VKSTR_APPEND(str, "Command pools: %d/%d\n", vk_context.commandPools.num, vk_context.commandPools.size);
+    VKSTR_APPEND(str, "Shaders: %d/%d\n", vk_context.shaders.num, vk_context.shaders.size);
+    for(int m = 0; m < NUM_INFLIGHT_FRAME; m++)
+    {
+        VKSTR_APPEND(str, "Descriptor pools(%d): %d/%d\n", m, vk_context.descriptorPools[m].num, vk_context.descriptorPools[m].size);
+	    VKQUEUE_FOREACH(VKDescriptorPool_t, vk_context.descriptorPools[m], i)
+	    {
+            VKSTR_APPEND(str, "Descriptor pool(%d): %d/%d, uniform: %d/%d, sampler: %d/%d\n", i,
+                vk_context.descriptorPools[m].list[i].usedDescriptorSets, IDVK_MAX_DESCRIPTOR_POOL_SETS,
+                vk_context.descriptorPools[m].list[i].usedUniforms, IDVK_DESCRIPTOR_POOL_SIZE_UBO,
+                vk_context.descriptorPools[m].list[i].usedSamplers, IDVK_DESCRIPTOR_POOL_SIZE_SAMPLER
+                );
+	    }
+    }
+    VKSTR_APPEND(str, "Images: %d/%d\n", vk_context.images.num, vk_context.images.size);
+    VKSTR_APPEND(str, "Buffers: %d/%d\n", vk_context.buffers.num, vk_context.buffers.size);
+    VKSTR_APPEND(str, "Query pools: %d/%d\n", vk_context.querys.num, vk_context.querys.size);
+    VKSTR_APPEND(str, "Pipeline layouts: %d/%d\n", vk_context.pipelineLayouts.num, vk_context.pipelineLayouts.size);
+    VKSTR_APPEND(str, "Pipelines: %d/%d\n", vk_context.pipelines.num, vk_context.pipelines.size);
+
+#define VKPOOL_CHECK_OPT(...) VKSTR_APPEND(str, __VA_ARGS__)
+    VKPOOL_CHECK(VKImage_t, vk_context.images, VKPOOL_CHECK_OPT);
+    VKPOOL_CHECK(VKBuffer_t, vk_context.buffers, VKPOOL_CHECK_OPT);
+    VKPOOL_CHECK(VKQueryPool_t, vk_context.querys, VKPOOL_CHECK_OPT);
+
+	return str;
+}
+
+static void VK_PrintContext(void)
+{
+    char *str = VK_DebugContext();
+    Sys_Printf("%s", str);
+    VKSTR_FREE(str);
+}
+
 /**
  * 初始化Vulkan
  */
@@ -4692,10 +4767,10 @@ void VK_Init()
     VKZERO(vk_context);
 
     // base is 1
-    VKPOOL_INIT(VKImage_t, vk_context.images, IDVK_IMAGE_INIT_SIZE, IDVK_IMAGE_GRANULARITY, 1);
-    VKPOOL_INIT(VKBuffer_t, vk_context.buffers, IDVK_BUFFER_INIT_SIZE, IDVK_BUFFER_GRANULARITY, 1);
+    VKPOOL2_INIT(VKImage_t, vk_context.images, IDVK_IMAGE_INIT_SIZE, IDVK_IMAGE_GRANULARITY, 1);
+    VKPOOL2_INIT(VKBuffer_t, vk_context.buffers, IDVK_BUFFER_INIT_SIZE, IDVK_BUFFER_GRANULARITY, 1);
     // base is 0
-    VKPTRLIST_INIT(VKPipeline_t, vk_context.pipelineLayouts, IDVK_PIPELINE_LAYOUT_INIT_SIZE, IDVK_PIPELINE_LAYOUT_GRANULARITY);
+    VKPTRLIST_INIT(VKPipelineLayout_t, vk_context.pipelineLayouts, IDVK_PIPELINE_LAYOUT_INIT_SIZE, IDVK_PIPELINE_LAYOUT_GRANULARITY);
     VKPTRLIST_INIT(VKPipeline_t, vk_context.pipelines, IDVK_PILELINE_INIT_SIZE, IDVK_PIPELINE_GRANULARITY);
     VKLIST_INIT(VkSampler, vk_context.samplers, IDVK_SAMPLER_INIT_SIZE, IDVK_SAMPLER_GRANULARITY);
     VKLIST_INIT(VkImageView, vk_context.imageViews, IDVK_IMAGEVIEW_INIT_SIZE, IDVK_IMAGEVIEW_GRANULARITY);
@@ -4704,7 +4779,7 @@ void VK_Init()
     VKPTRLIST_INIT(VKCommandPool_t, vk_context.commandPools, IDVK_COMMANDPOOL_INIT_SIZE, IDVK_COMMANDPOOL_GRANULARITY);
     VKPTRLIST_INIT(VKRenderPass_t, vk_context.renderPasses, IDVK_RENDERPASS_INIT_SIZE, IDVK_RENDERPASS_GRANULARITY);
     VKPTRLIST_INIT(VKFramebuffer_t, vk_context.framebuffers, IDVK_FRAMEBUFFER_INIT_SIZE, IDVK_FRAMEBUFFER_GRANULARITY);
-    VKPOOL_INIT(VKQueryPool_t, vk_context.querys, IDVK_QUERYPOOL_INIT_SIZE, IDVK_QUERYPOOL_GRANULARITY, 0);
+    VKPOOL2_INIT(VKQueryPool_t, vk_context.querys, IDVK_QUERYPOOL_INIT_SIZE, IDVK_QUERYPOOL_GRANULARITY, 0);
 
     for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
     {
@@ -4756,6 +4831,7 @@ void VK_Destroy()
     if (!vk_context.initialized)
         return;
 
+    VK_PrintContext();
     // 等待设备空闲
     VK_WaitIdle();
     // 销毁采样器

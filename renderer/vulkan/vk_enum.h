@@ -16,5 +16,7 @@ VKENUMBIT_TO_NAME_FUNC_PROTO(VkCompositeAlphaFlagBitsKHR, VkCompositeAlphaFlagsK
 VKENUMBIT_TO_NAME_FUNC_PROTO(VkSurfaceTransformFlagBitsKHR, VkSurfaceTransformFlagsKHR);
 VKENUMBIT_TO_NAME_FUNC_PROTO(VkFormatFeatureFlagBits, VkFormatFeatureFlags);
 VKENUMBIT_TO_NAME_FUNC_PROTO(VkSampleCountFlagBits, VkSampleCountFlags);
+VKENUMBIT_TO_NAME_FUNC_PROTO(VkMemoryPropertyFlagBits, VkMemoryPropertyFlags);
+VKENUMBIT_TO_NAME_FUNC_PROTO(VkMemoryHeapFlagBits, VkMemoryHeapFlags);
 
 #endif //_VULKAN_ENUM_H

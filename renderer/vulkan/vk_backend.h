@@ -225,5 +225,6 @@ void R_VK_SetRenderPass(VKRenderPass_t *renderPass, int w, int h);
 void R_VK_BeginMainRenderPass();
 void R_VK_EndMainRenderPass();
 VKRenderPass_t * R_VK_GetRenderPass( int rst );
+void R_VK_PrintContext(void);
 
 #endif //_VULKAN_VKBACKEND_H

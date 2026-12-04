@@ -18,6 +18,9 @@
 
 #define IDVK_MAX_DESCRIPTOR_POOL_SETS 4096
 
+#define IDVK_DESCRIPTOR_POOL_SIZE_UBO (IDVK_MAX_DESCRIPTOR_POOL_SETS * VKBINDING_UBO_NUM) // vertex shader + fragment shader
+#define IDVK_DESCRIPTOR_POOL_SIZE_SAMPLER (IDVK_MAX_DESCRIPTOR_POOL_SETS * VKBINDING_MAX_TRXTURE_UNITS) // max texture units in fragment shader
+
 typedef struct VKInitParm_s
 {
     int windowWidth;
@@ -355,16 +358,17 @@ typedef struct VKContext_s
 	VKPTRLIST(VKPipelineLayout_t) pipelineLayouts; // 渲染管线布局列表(只能追加, 不能删除, 由上下文在销毁时清理)
 	VKPTRLIST(VKPipeline_t) pipelines; // 渲染管线列表(只能追加, 不能删除, 由上下文在销毁时清理)
 
-	VKPOOL(VKImage_t) images; // 图像(包括图像视图, 图像内存)列表(可插入, 可删除, 由上下文在销毁时清理)
-	VKPOOL(VKBuffer_t) buffers; // 缓冲区(内存)列表(可插入, 可删除, 由上下文在销毁时清理)
-	VKPOOL(VKQueryPool_t) querys; // 查询池列表(可插入, 可删除, 由上下文在销毁时清理)
+	VKPOOL2(VKImage_t) images; // 图像(包括图像视图, 图像内存)列表(可插入, 可删除, 由上下文在销毁时清理)
+	VKPOOL2(VKBuffer_t) buffers; // 缓冲区(内存)列表(可插入, 可删除, 由上下文在销毁时清理)
+	VKPOOL2(VKQueryPool_t) querys; // 查询池列表(可插入, 可删除, 由上下文在销毁时清理)
 
 	VKLIST(VkSampler) samplers; // 图像采样器列表(只能追加, 不能删除, 由上下文在销毁时清理)
 	VKLIST(VkImageView) imageViews; // 图像采样器列表(只能追加, 不能删除, 由上下文在销毁时清理)
+
 	VKLIST(VkFence) fences; // 同步栅栏列表(只能追加, 不能删除, 由上下文在销毁时清理)
 	VKPTRLIST(VKCommandPool_t) commandPools; // 命令池列表(只能追加, 不能删除, 由上下文在销毁时清理)
-	VKPTRLIST(VKRenderPass_t) renderPasses; // 渲染通道列表(只能追加, 不能删除, 由上下文在销毁时清理)
 
+	VKPTRLIST(VKRenderPass_t) renderPasses; // 渲染通道列表(只能追加, 不能删除, 由上下文在销毁时清理)
 	VKPTRLIST(VKFramebuffer_t) framebuffers; // 帧缓冲区列表(只能追加, 不能删除, 由上下文在销毁时清理)
 
     bool initialized; // 是否初始化
@@ -406,6 +410,7 @@ int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFea
 // debug
 void VK_SetObjectName(int objType, uint64_t handle, const char* name);
 void VK_DebugObjects();
+char * VK_DebugContext(void);
 
 // Allocate handler
 VKHandle_t VK_AllocPipeline(VKPipeline_t **pipeline);
@@ -429,6 +434,9 @@ void VK_FreeImage(VKHandle_t handle);
 void VK_FreeQueryPool(VKHandle_t handle);
 void VK_FreeImageObject(VKImage_t *image);
 void VK_FreeBufferObject(VKBuffer_t *buffer);
+void VK_FreeShaderObject(VkShaderModule shader);
+void VK_FreePipelineLayoutObject(VKPipelineLayout_t *pipelineLayout);
+void VK_FreePipelineObject(VKPipeline_t *pipeline);
 
 // Destroy
 void VK_DestroyBuffer(VKBuffer_t *buffer);

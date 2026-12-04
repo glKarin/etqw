@@ -32,9 +32,9 @@ typedef VKEnumName_t VKEnumNameValueWrap_t;
         return NULL; \
     }
 
-static /*thread_local*/ char vkbit_to_name_func_buf[1024];
 #define VKBIT_TO_NAME_FUNC(enumType, flagsType, ...) \
         VKENUMBIT_TO_NAME_FUNC_PROTO(enumType, flagsType) { \
+        static /*thread_local*/ char vkbit_to_name_func_buf[1024]; \
         char *buf = vkbit_to_name_func_buf; \
         buf[0] = '\0'; \
         const VKEnumNameValueWrap_t arr[] = { \
@@ -481,5 +481,23 @@ VKBIT_TO_NAME_FUNC(VkSampleCountFlagBits, VkSampleCountFlags,
     VKENUM_NAME(COUNT_16),
     VKENUM_NAME(COUNT_32),
     VKENUM_NAME(COUNT_64),
+)
+#undef VKENUM_NAME
+
+#define VKENUM_NAME(x) VKBIT_TO_NAME_ITEM(VK_MEMORY_PROPERTY_, x)
+VKBIT_TO_NAME_FUNC(VkMemoryPropertyFlagBits, VkMemoryPropertyFlags,
+    VKENUM_NAME(DEVICE_LOCAL),
+    VKENUM_NAME(HOST_VISIBLE),
+    VKENUM_NAME(HOST_COHERENT),
+    VKENUM_NAME(HOST_CACHED),
+    VKENUM_NAME(LAZILY_ALLOCATED),
+    VKENUM_NAME(PROTECTED),
+)
+#undef VKENUM_NAME
+
+#define VKENUM_NAME(x) VKBIT_TO_NAME_ITEM(VK_MEMORY_HEAP_, x)
+VKBIT_TO_NAME_FUNC(VkMemoryHeapFlagBits, VkMemoryHeapFlags,
+    VKENUM_NAME(DEVICE_LOCAL),
+    VKENUM_NAME(MULTI_INSTANCE),
 )
 #undef VKENUM_NAME

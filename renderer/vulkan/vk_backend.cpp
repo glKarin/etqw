@@ -28,7 +28,7 @@
 #define IDVK_FREE_BUFFER_GRANULARITY ( r_vkBackendFreeBufferGranularity.GetInteger() )
 
 #define IDVK_PURGE_IMAGE_INIT_SIZE ( r_vkBackendPurgeImageSize.GetInteger() )
-#define IDVK_PURGE_IMAGE_GRANULARITY ( r_vkBackendPurgeImageSize.GetInteger() )
+#define IDVK_PURGE_IMAGE_GRANULARITY ( r_vkBackendPurgeImageGranularity.GetInteger() )
 
 #define IDVK_PILELINE_LAYOUT_INIT_SIZE ( r_vkBackendPipelineLayoutSize.GetInteger() )
 #define IDVK_PILELINE_LAYOUT_GRANULARITY ( r_vkBackendPipelineLayoutGranularity.GetInteger() )
@@ -991,7 +991,7 @@ static void R_VK_InitBackend()
 	{
 		VKLIST_INIT(VKHandle_t, vk_backend.purgeBuffers[i], IDVK_FREE_BUFFER_INIT_SIZE, IDVK_FREE_BUFFER_GRANULARITY);
 
-		VKLIST_INIT(idImage, vk_backend.purgeImages[i], IDVK_PURGE_IMAGE_INIT_SIZE, IDVK_PURGE_IMAGE_GRANULARITY);
+		VKLIST_INIT(VKHandle_t, vk_backend.purgeImages[i], IDVK_PURGE_IMAGE_INIT_SIZE, IDVK_PURGE_IMAGE_GRANULARITY);
 	}
 
 	vk_backend.dynamicState.renderWidth = vk_context.swapchain.width;
@@ -1071,7 +1071,7 @@ void R_VK_ShutdownBackend()
 
 	VKMAP_FREE(VkSampler, int, vk_backend.samplerPool);
 
-	VKLIST_FOREACH(VKShaderProgram_t *, vk_backend.programs)
+	VKLIST_FOREACH(VKShaderProgram_t *, vk_backend.programs, i)
 	{
 		R_VK_FreeShaderProgram(vk_backend.programs.list[i]);
 	}
@@ -1374,7 +1374,7 @@ static int R_VK_CheckAllUniforms()
  */
 static void R_VK_DestroyPurgeImages()
 {
-	VKLIST_FOREACH(idImage, vk_backend.purgeImages[vk_context.frameIndex])
+	VKLIST_FOREACH(idImage, vk_backend.purgeImages[vk_context.frameIndex], i)
 	{
 		VK_FreeImage(vk_backend.purgeImages[vk_context.frameIndex].list[i]);
 	}
@@ -1383,7 +1383,7 @@ static void R_VK_DestroyPurgeImages()
 
 static void R_VK_ProgramsUnbind(VKImage_t *image)
 {
-	VKLIST_FOREACH(VKShaderProgram_t *, vk_backend.programs)
+	VKLIST_FOREACH(VKShaderProgram_t *, vk_backend.programs, i)
 	{
 		for (int m = 0; m < vk_backend.programs.list[i]->numTextureUnits; m++)
 		{
@@ -1433,7 +1433,7 @@ void R_VK_DestroyImage(VKHandle_t handle)
 	// 如果不在主渲染上下文中, 则追加到下一帧的延迟销毁队列. 否则会在R_VK_BeginFrame开始时直接删除被上一帧引用的对象
 	const uint32_t frame = vk_context.inRenderFrame ? vk_context.frameIndex : ((vk_context.frameIndex + 1) % NUM_INFLIGHT_FRAME);
 
-	VKLIST_FOREACH(VKHandle_t, vk_backend.purgeImages[frame])
+	VKLIST_FOREACH(VKHandle_t, vk_backend.purgeImages[frame], i)
 	{
 		if(vk_backend.purgeImages[frame].list[i] == handle)
 			return;
@@ -1515,7 +1515,7 @@ void R_VK_AllocIndexBuffer(const void *data, int size, VKBufferMap_t *map)
  */
 static void R_VK_DestroyPurgeBuffers()
 {
-	VKLIST_FOREACH(VKHandle_t, vk_backend.purgeBuffers[vk_context.frameIndex])
+	VKLIST_FOREACH(VKHandle_t, vk_backend.purgeBuffers[vk_context.frameIndex], i)
 	{
 		VK_FreeBuffer(vk_backend.purgeBuffers[vk_context.frameIndex].list[i]);
 	}
@@ -1537,7 +1537,7 @@ void R_VK_DestroyBuffer(VKHandle_t handle)
 	// 如果不在主渲染上下文中, 则追加到下一帧的延迟销毁队列. 否则会在R_VK_BeginFrame开始时直接删除被上一帧引用的对象
 	const uint32_t frame = vk_context.inRenderFrame ? vk_context.frameIndex : ((vk_context.frameIndex + 1) % NUM_INFLIGHT_FRAME);
 
-	VKLIST_FOREACH(VKHandle_t, vk_backend.purgeBuffers[frame])
+	VKLIST_FOREACH(VKHandle_t, vk_backend.purgeBuffers[frame], i)
 	{
 		if(vk_backend.purgeBuffers[frame].list[i] == handle)
 			return;
@@ -2611,4 +2611,13 @@ VKRenderPass_t * R_VK_GetRenderPass( int rst )
 	VKRenderPass_t *renderPass = renderPassLoadFuncs[rst](rst);
 	vk_backend.stageRenderPasses[rst] = renderPass;
 	return renderPass;
+}
+
+void R_VK_PrintContext(void)
+{
+    char *str = VK_DebugContext();
+
+	common->Printf("%s", str);
+
+	VKSTR_FREE(str);
 }

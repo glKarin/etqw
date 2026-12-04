@@ -1023,7 +1023,7 @@ void R_VK_ListPipeline(const idCmdArgs &)
 
 	VKShaderProgram_t *program;
 	idStr str;
-	VKLIST_FOREACH(VKShaderProgram_t, vk_backend.programs)
+	VKLIST_FOREACH(VKShaderProgram_t *, vk_backend.programs, i)
 	{
 		program = vk_backend.programs.list[i];
 		str.Clear();
@@ -1053,7 +1053,7 @@ void R_VK_ListPipeline(const idCmdArgs &)
 			);
 
 		VKPipelineStateSet_t *st;
-		VKMAP_FOREACH(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool)
+		VKMAP_FOREACH(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool, i)
 		{
 			st = &program->pipelinePool.keys[i];
 			str = R_VK_StateStr(*st);
@@ -1070,5 +1070,22 @@ void R_VK_FreeShaderProgram(VKShaderProgram_t *program)
 	if (program->ubo_fragment)
 		VKFREE(program->ubo_fragment);
 	VKFREE(program);
+}
+
+void RB_VK_DeleteShaderProgram(shaderProgram_t *shaderProgram, bool deleteProgram)
+{
+	if (deleteProgram)
+		return;
+
+	if (!shaderProgram->vk_shader)
+		return;
+
+	VKShaderProgram_t *program = shaderProgram->vk_shader;
+	VK_WaitIdle();
+
+	/*VKMAP_FOREACH(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool, i)
+	{
+		vkDestroyPipeline(vk_context.device, program->pipelinePool.list[i].pipeline, VK_GetAllocator());
+	}*/
 }
 

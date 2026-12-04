@@ -13,6 +13,8 @@
 
 #define VKMEM_ALIGN( x, a ) ( ( ( x ) + ((a)-1) ) & ~((a)-1) )
 
+#define VKCMP_EQUALS(a, b) ((a) == (b))
+
 #define VKZERO(x) memset(&(x), 0, sizeof(x)) // non-pointer
 #define VKPTRZERO(x) memset(x, 0, sizeof(*(x))) // pointer
 #define VKARRZERO(x) memset(x, 0, sizeof(x)) // array
@@ -118,10 +120,227 @@
 
 #define VKLIST_ALLOC(T, lst) VKLIST_ALLOC2(T, (lst).list, (lst).size, (lst).num, (lst).granularity)
 
-#define VKLIST_FOREACH(T, lst) for(int i = 0; i < (lst).num; i++)
+#define VKLIST_HANDLE_IS_VALID2(T, num, index) ((index) >= 0 && (index) < (num))
+
+#define VKLIST_FREESLOT2(T, data, num, index) \
+	if(data) { \
+		if(VKLIST_HANDLE_IS_VALID2(T, num, index)) { \
+			for(int i = index; i < num - 1; i++) { \
+				data[i] = data[i + 1]; \
+			} \
+			num--; \
+		} \
+	}
+
+#define VKLIST_FREESLOT(T, lst, index) VKLIST_FREESLOT2(T, (lst).list, (lst).num, index)
+
+#define VKLIST_FINDINDEX2(T, data, num, val, cmp) \
+	int _vkc_index; \
+	if(data) { \
+		for(_vkc_index = 0; _vkc_index < num; _vkc_index++) { \
+			if(cmp(data[_vkc_index], val)) { \
+				break; \
+			} \
+		} \
+	} else { \
+		_vkc_index = -1; \
+	}
+
+#define VKLIST_FINDINDEX(T, lst, val, cmp) VKLIST_FINDINDEX2(T, (lst).list, (lst).num, val, cmp)
+
+#define VKLIST_FOREACH(T, lst, i) for(int i = 0; i < (lst).num; i++)
 
 //#define VKLIST_BLOCK_NUM(T, lst, initSizeVal) VKBLOCK_NUM(initSizeVal, (lst).size, (lst).granularity)
 
+
+typedef struct VKPoolRecycleNode_s
+{
+	void *ref;
+	int slot;
+} VKPoolRecycleNode_t;
+
+#define VKFIFO(T) struct { \
+	T *list; \
+	int size; \
+	int num; \
+	int granularity; \
+	int front; \
+	int end; \
+}
+
+#define VKFIFO_INIT(T, lst, sizeVal, granularityVal) \
+	(lst).list = NULL; \
+	(lst).num = 0; \
+	(lst).size = sizeVal; \
+	(lst).granularity = granularityVal; \
+	(lst).front = -1; \
+	(lst).end = -1;
+
+#define VKFIFO_RESIZE2(T, data, size, num, granularity, front, end) \
+	if(data) { \
+		if(num == size) { \
+			T *_vkc_oldData = data; \
+			size += granularity; \
+			data = (T *)VKMALLOCT(sizeof(*data) * size, LIST_RESIZE##_##T); \
+			memcpy(data, _vkc_oldData, sizeof(*data) * num); \
+			VKFREE(_vkc_oldData); \
+		} \
+		else if(end == (size - 1)) { \
+			int i; \
+			for(i = front; i <= end; i++) { \
+				data[i - front] = data[i]; \
+			} \
+			end = i - front - 1; \
+			front = 0; \
+		} \
+	} else { \
+		data = (T *)VKMALLOCT(sizeof(*data) * size, LIST_ALLOC##_##T); \
+		num = 0; \
+	}
+
+#define VKFIFO_RESIZE(T, lst) VKFIFO_RESIZE2(T, (lst).list, (lst).size, (lst).num, (lst).granularity, (lst).front, (lst).end)
+
+#define VKFIFO_ALLOC2(T, data, size, num, granularity, front, end) \
+	VKFIFO_RESIZE2(T, data, size, num, granularity, front, end) \
+	int _vkc_index = ++end; \
+	if(front < 0) \
+		front++; \
+	num++; \
+	T *_vkc_value = &data[_vkc_index]; \
+	memset(_vkc_value, 0, sizeof(*_vkc_value));
+
+#define VKFIFO_ALLOC(T, lst) VKFIFO_ALLOC2(T, (lst).list, (lst).size, (lst).num, (lst).granularity, (lst).front, (lst).end)
+
+#define VKFIFO_POP2(T, data, size, num, front, end) \
+	T *_vkc_recycle; \
+	if(data && num > 0 && front <= end && front >= 0) { \
+		num--; \
+		_vkc_recycle = &data[front]; \
+		front++; \
+	} else { \
+		_vkc_recycle = NULL; \
+	}
+
+#define VKFIFO_POP(T, lst) VKFIFO_POP2(T, (lst).list, (lst).size, (lst).num, (lst).front, (lst).end)
+
+#define VKFIFO_FREE2(T, data, size, num, front, end) \
+	if(data) { \
+		VKFREE(data); \
+		data = NULL; \
+	} \
+	num = size = 0; \
+	front = end = -1;
+
+#define VKFIFO_FOREACH(T, lst, i) for(int i = (lst).front; i <= (lst).end; i++)
+
+#define VKFIFO_FREE(T, lst) VKFIFO_FREE2(T, (lst).list, (lst).size, (lst).num, (lst).front, (lst).end)
+
+
+
+#define VKPOOL2(T) struct { \
+	T **list; \
+	int size; \
+	int num; \
+	int granularity; \
+	int base; \
+	int next; \
+	VKFIFO(VKPoolRecycleNode_t) recycle; \
+}
+
+#define VKPOOL2_INIT(T, pool, sizeVal, granularityVal, baseVal) \
+	assert((sizeVal) > (baseVal)); \
+	(pool).list = NULL; \
+	(pool).num = 0; \
+	(pool).size = sizeVal; \
+	(pool).granularity = granularityVal; \
+	(pool).base = baseVal; \
+	(pool).next = baseVal; \
+	VKFIFO_INIT(VKPoolRecycleNode_t, (pool).recycle, sizeVal, granularityVal)
+
+#define VKPOOL2_RESIZE2(T, data, size, num, granularity) \
+	if(data) { \
+		T **_vkc_oldData = data; \
+		int _vkc_oldSize = size; \
+		size += granularity; \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_RESIZE##_##T); \
+		memset(data, 0, sizeof(*data) * size); \
+		memcpy(data, _vkc_oldData, sizeof(*data) * _vkc_oldSize); \
+		VKFREE(_vkc_oldData); \
+	} else { \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_ALLOC##_##T); \
+		memset(data, 0, sizeof(*data) * size); \
+		num = 0; \
+	}
+
+#define VKPOOL2_RESIZE(T, pool) VKPOOL2_RESIZE2(T, (pool).list, (pool).size, (pool).num, (pool).granularity)
+
+#define VKPOOL2_FREE2(T, data, size, num, base, next, recycle) \
+	if(data) { \
+		for(int _vkc_index = base; _vkc_index < size; _vkc_index++) { \
+			if(data[_vkc_index]) { \
+				VKFREE(data[_vkc_index]); \
+			} \
+		} \
+		VKFREE(data); \
+		data = (T **)0; \
+	} \
+	if((recycle).list) { \
+		for(int _vkc_index = (recycle).front; _vkc_index <= (recycle).end; _vkc_index++) { \
+			VKFREE((recycle).list[_vkc_index].ref); \
+		} \
+	} \
+	VKFIFO_FREE(VKPoolRecycleNode_t, recycle); \
+	num = size = 0; \
+	next = base;
+
+#define VKPOOL2_FREE(T, pool) VKPOOL2_FREE2(T, (pool).list, (pool).size, (pool).num, (pool).base, (pool).next, (pool).recycle)
+
+#define VKPOOL2_ALLOC2(T, data, size, num, granularity, base, next, recycle) \
+	int _vkc_index; \
+	T *_vkc_value; \
+	VKFIFO_POP(VKPoolRecycleNode_t, recycle); \
+	if(_vkc_recycle) { \
+		_vkc_index = _vkc_recycle->slot; \
+		data[_vkc_index] = (T *)_vkc_recycle->ref; \
+	} else { \
+		if(data) { \
+			for(_vkc_index = next; _vkc_index < size; _vkc_index++) { \
+				if(!data[_vkc_index]) { \
+					break; \
+				} \
+			} \
+		} else { \
+			VKPOOL2_RESIZE2(T, data, size, num, granularity) \
+			_vkc_index = next; \
+		} \
+		if(_vkc_index == size) { \
+			VKPOOL2_RESIZE2(T, data, size, num, granularity) \
+		} \
+		data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), POOL_NEW_SLOT##_##T); \
+	} \
+	num++; \
+	_vkc_value = data[_vkc_index]; \
+	next = _vkc_index + 1; \
+	memset(_vkc_value, 0, sizeof(*_vkc_value));
+
+#define VKPOOL2_ALLOC(T, pool) VKPOOL2_ALLOC2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next, (pool).recycle)
+
+#define VKPOOL2_HANDLE_IS_VALID2(T, size, base, index) ((index) >= (base) && (index) < (size))
+
+#define VKPOOL2_FREESLOT2(T, data, num, size, base, next, recycle, index) \
+	if(data) { \
+		if(VKPOOL2_HANDLE_IS_VALID2(T, size, base, index)) { \
+			if(data[index]) { \
+				VKFIFO_ALLOC(VKPoolRecycleNode_t, recycle); \
+				_vkc_value->slot = index; \
+				_vkc_value->ref = data[index]; \
+				data[index] = NULL; \
+				num--; \
+			} \
+		} \
+	}
+
+#define VKPOOL2_FREESLOT(T, pool, index) VKPOOL2_FREESLOT2(T, (pool).list, (pool).num, (pool).size, (pool).base, (pool).next, (pool).recycle, index)
 
 
 // pool(element is heap pointer, allow VKFREE slots)
@@ -131,6 +350,7 @@
 	int num; \
 	int granularity; \
 	int base; \
+	int next; \
 }
 
 #define VKPOOL_INIT(T, pool, sizeVal, granularityVal, baseVal) \
@@ -139,9 +359,10 @@
 	(pool).num = 0; \
 	(pool).size = sizeVal; \
 	(pool).granularity = granularityVal; \
-	(pool).base = baseVal;
+	(pool).base = baseVal; \
+	(pool).next = baseVal;
 
-#define VKPOOL_FOREACH(T, pool) for(int i = (pool).base; i < (pool).size; i++)
+#define VKPOOL_FOREACH(T, pool, i) for(int i = (pool).base; i < (pool).size; i++)
 
 #define VKPOOL_RESIZE2(T, data, size, num, granularity) \
 	if(data) { \
@@ -160,7 +381,7 @@
 
 #define VKPOOL_RESIZE(T, pool) VKPOOL_RESIZE2(T, (pool).list, (pool).size, (pool).num, (pool).granularity)
 
-#define VKPOOL_FREE2(T, data, size, num, base) \
+#define VKPOOL_FREE2(T, data, size, num, base, next) \
 	if(data) { \
 		for(int _vkc_index = base; _vkc_index < size; _vkc_index++) { \
 			if(data[_vkc_index]) { \
@@ -170,21 +391,22 @@
 		VKFREE(data); \
 		data = (T **)0; \
 	} \
-	num = size = 0;
+	num = size = 0; \
+	next = base;
 
-#define VKPOOL_FREE(T, pool) VKPOOL_FREE2(T, (pool).list, (pool).size, (pool).num, (pool).base)
+#define VKPOOL_FREE(T, pool) VKPOOL_FREE2(T, (pool).list, (pool).size, (pool).num, (pool).base, (pool).next)
 
-#define VKPOOL_ALLOC2(T, data, size, num, granularity, base) \
+#define VKPOOL_ALLOC2(T, data, size, num, granularity, base, next) \
 	int _vkc_index; \
 	if(data) { \
-		for(_vkc_index = base; _vkc_index < size; _vkc_index++) { \
+		for(_vkc_index = next; _vkc_index < size; _vkc_index++) { \
 			if(!data[_vkc_index]) { \
 				break; \
 			} \
 		} \
 	} else { \
 		VKPOOL_RESIZE2(T, data, size, num, granularity) \
-		_vkc_index = base; \
+		_vkc_index = next; \
 	} \
 	if(_vkc_index == size) { \
 		VKPOOL_RESIZE2(T, data, size, num, granularity) \
@@ -192,22 +414,27 @@
 	num++; \
 	data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), POOL_NEW_SLOT##_##T); \
 	memset(data[_vkc_index], 0, sizeof(*data[_vkc_index])); \
-	T *_vkc_value = data[_vkc_index];
+	T *_vkc_value = data[_vkc_index]; \
+	next = _vkc_index + 1;
 
-#define VKPOOL_ALLOC(T, pool) VKPOOL_ALLOC2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base)
+#define VKPOOL_ALLOC(T, pool) VKPOOL_ALLOC2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next)
 
-#define VKPOOL_FREESLOT2(T, data, num, size, base, index) \
+#define VKPOOL_HANDLE_IS_VALID2(T, size, base, index) ((index) >= (base) && (index) < (size))
+
+#define VKPOOL_FREESLOT2(T, data, num, size, base, next, index) \
 	if(data) { \
-		if(index >= base && index < size && data[index]) { \
-			VKFREE(data[index]); \
-			data[index] = NULL; \
-			num--; \
+		if(VKPOOL_HANDLE_IS_VALID2(T, size, base, index)) { \
+			if(data[index]) { \
+				VKFREE(data[index]); \
+				data[index] = NULL; \
+				num--; \
+			} \
+			if(next > index) \
+				next = index; \
 		} \
 	}
 
-#define VKPOOL_FREESLOT(T, pool, index) VKPOOL_FREESLOT2(T, (pool).list, (pool).num, (pool).size, (pool).base, index)
-
-#define VKPOOL_HANDLE_IS_VALID2(T, size, base, index) ((index) >= (base) && (index) < (size))
+#define VKPOOL_FREESLOT(T, pool, index) VKPOOL_FREESLOT2(T, (pool).list, (pool).num, (pool).size, (pool).base, (pool).next, index)
 
 #define VKPOOL_HANDLE_IS_VALID(T, pool, index) VKPOOL_HANDLE_IS_VALID2(T, (pool).size, (pool).base, index)
 
@@ -215,6 +442,29 @@
 
 #define VKPOOL_SLOT_NOT_EMPTY(T, pool, index) VKPOOL_SLOT_NOT_EMPTY2(T, (pool).list, (pool).size, (pool).base, index)
 
+
+#define VKPOOL_CHECK2(T, data, size, num, granularity, base, next, opt) \
+	if(data) { \
+		int numSkip = 0, numAlloc = 0, numEmpty = 0, numUsedEmpty = 0, minSlot = base, maxSlot = base; \
+		for(int _vkc_index = base; _vkc_index < size; _vkc_index++) { \
+			if(data[_vkc_index]) { \
+				numAlloc++; \
+				if(_vkc_index > maxSlot) \
+					maxSlot = _vkc_index; \
+			} else { \
+				numEmpty++; \
+				if(minSlot == base) \
+					minSlot = _vkc_index; \
+				if(numAlloc < num) \
+					numSkip++; \
+				if(numAlloc < num) \
+					numUsedEmpty++; \
+			} \
+		} \
+		opt("Pool: num=%d, size=%d, base=%d, next=%d, allocated=%d, empty=%d, used empty=%d, min empty index=%d, max allocated index=%d\n", num, size - base, base, next, numAlloc, numEmpty, numUsedEmpty, minSlot, maxSlot); \
+	}
+
+#define VKPOOL_CHECK(T, pool, opt) VKPOOL_CHECK2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next, opt)
 
 
 // list(element is heap pointer)
@@ -231,7 +481,7 @@
 	(plst).size = sizeVal; \
 	(plst).granularity = granularityVal;
 
-#define VKPTRLIST_FOREACH(T, plst) for(int i = 0; i < (plst).num; i++)
+#define VKPTRLIST_FOREACH(T, plst, i) for(int i = 0; i < (plst).num; i++)
 
 #define VKPTRLIST_RESIZE2(T, data, size, num, granularity) \
 	if(data) { \
@@ -272,6 +522,36 @@
 	T *_vkc_value = data[_vkc_index];
 
 #define VKPTRLIST_ALLOC(T, plst) VKPTRLIST_ALLOC2(T, (plst).list, (plst).size, (plst).num, (plst).granularity)
+
+#define VKPTRLIST_FREESLOT2(T, data, num, index) \
+	if(data) { \
+		if(VKLIST_HANDLE_IS_VALID2(T, num, index)) { \
+			if(data[index]) { \
+				VKFREE(data[index]); \
+			} \
+			for(int i = index; i < num - 1; i++) { \
+				data[i] = data[i + 1]; \
+			} \
+			num--; \
+			data[num] = NULL; \
+		} \
+	}
+
+#define VKPTRLIST_FREESLOT(T, lst, index) VKPTRLIST_FREESLOT2(T, (lst).list, (lst).num, index)
+
+#define VKPTRLIST_FINDINDEX2(T, data, num, val, cmp) \
+	int _vkc_index; \
+	if(data) { \
+		for(_vkc_index = 0; _vkc_index < num; _vkc_index++) { \
+			if(cmp(data[_vkc_index], val)) { \
+				break; \
+			} \
+		} \
+	} else { \
+		_vkc_index = -1; \
+	}
+
+#define VKPTRLIST_FINDINDEX(T, lst, val, cmp) VKPTRLIST_FINDINDEX2(T, (lst).list, (lst).num, val, cmp)
 
 
 
@@ -365,7 +645,7 @@
 
 #define VKMAP_ALLOC(T, I, map) VKMAP_ALLOC2(T, I, (map).list, (map).keys, (map).size, (map).num, (map).granularity)
 
-#define VKMAP_FOREACH(T, I, arr) for(int i = 0; i < (arr).num; i++)
+#define VKMAP_FOREACH(T, I, arr, i) for(int i = 0; i < (arr).num; i++)
 
 
 // map(key-value double list)
@@ -462,7 +742,7 @@
 
 #define VKPTRMAP_ALLOC(T, I, pmap) VKPTRMAP_ALLOC2(T, I, (pmap).list, (pmap).keys, (pmap).size, (pmap).num, (pmap).granularity)
 
-#define VKPTRMAP_FOREACH(T, I, pmap) for(int i = 0; i < (pmap).num; i++)
+#define VKPTRMAP_FOREACH(T, I, pmap, i) for(int i = 0; i < (pmap).num; i++)
 
 
 #define VKQUEUE(T) struct { \
@@ -543,7 +823,34 @@
 
 #define VKQUEUE_RESET(T, que) (que).used = 0
 
-#define VKQUEUE_FOREACH(T, que) for(int i = 0; i < (que).num; i++)
+#define VKQUEUE_FOREACH(T, que, i) for(int i = 0; i < (que).num; i++)
 
+
+#define VKSTR_APPEND(str, fmt, ...) { \
+		char tmp[1024]; \
+		tmp[0] = '\0'; \
+		int len = snprintf(tmp, sizeof(tmp) - 1, fmt, __VA_ARGS__); \
+		tmp[len] = '\0'; \
+		if(str) { \
+			char *oldStr = str; \
+			int oldLen = strlen(oldStr); \
+			str = (char *)VKMALLOCT(oldLen + len + 1, STR_APPEND); \
+			str[0] = '\0'; \
+			strcat(str, oldStr); \
+			strcat(str, tmp); \
+			VKFREE(oldStr); \
+		} else { \
+			str = (char *)VKMALLOCT(len + 1, STR_APPEND); \
+			strcpy(str, tmp); \
+			str[len] = '\0'; \
+		} \
+	}
+
+#define VKSTR() NULL
+
+#define VKSTR_FREE(str) \
+	if(str) { \
+		VKFREE(str); \
+	}
 
 #endif //_VULKAN_VKCONTAINER_H
