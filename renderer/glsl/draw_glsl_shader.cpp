@@ -794,7 +794,10 @@ void RB_GLSL_DeleteShaderProgram(shaderProgram_t *shaderProgram, bool deleteProg
 {
 #ifdef _VULKAN
 	if (USING_VULKAN)
+	{
+		RB_VK_DeleteShaderProgram(shaderProgram, deleteProgram);
 		return;
+	}
 #endif
     const bool isProgram = shaderProgram->program && qglIsProgram(shaderProgram->program);
     const bool isVertexShader = shaderProgram->vertexShader && qglIsShader(shaderProgram->vertexShader);

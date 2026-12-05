@@ -934,7 +934,7 @@ static void RB_VK_CreatePipelineLayoutFromShaderProp(VKShaderProgram_t *program,
 	idStr::Copynz(program->name, name, sizeof(program->name));
 	program->type = type;
 	R_VK_CreatePipelineLayout(program);
-	VKMAP_INIT(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool, PIPELINE_POOL_INIT_SIZE, PIPELINE_POOL_GRANULARITY);
+	VKMAP_INIT(VKPipeline_t *, VKPipelineStateSet_t, program->pipelinePool, PIPELINE_POOL_INIT_SIZE, PIPELINE_POOL_GRANULARITY);
 	Sys_Printf("Create shader: %d %s\n", prop->type, program->name);
 }
 
@@ -1050,21 +1050,21 @@ void R_VK_ListPipeline(const idCmdArgs &)
 			program->pipelinePool.num, program->pipelinePool.size,
 			program->numUBO, program->uboSize_vertex, program->uboSize_fragment,
 			program->numTextureUnits, str.c_str()
-			);
+		);
 
 		VKPipelineStateSet_t *st;
-		VKMAP_FOREACH(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool, i)
+		VKMAP_FOREACH(VKPipeline_t *, VKPipelineStateSet_t, program->pipelinePool, i)
 		{
 			st = &program->pipelinePool.keys[i];
 			str = R_VK_StateStr(*st);
-			common->Printf("    %2d: %p -> %s\n", i + 1, program->pipelinePool.list[i].pipeline, str.c_str());
+			common->Printf("    %2d: %p -> %s\n", i + 1, program->pipelinePool.list[i]->pipeline, str.c_str());
 		}
 	}
 }
 
 void R_VK_FreeShaderProgram(VKShaderProgram_t *program)
 {
-	VKMAP_FREE(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool);
+	VKMAP_FREE(VKPipeline_t *, VKPipelineStateSet_t, program->pipelinePool);
 	if (program->ubo_vertex)
 		VKFREE(program->ubo_vertex);
 	if (program->ubo_fragment)
@@ -1080,12 +1080,30 @@ void RB_VK_DeleteShaderProgram(shaderProgram_t *shaderProgram, bool deleteProgra
 	if (!shaderProgram->vk_shader)
 		return;
 
+	common->Printf("Purge GLSL shader '%s': %d\n", shaderProgram->name, shaderProgram->program);
+
 	VKShaderProgram_t *program = shaderProgram->vk_shader;
 	VK_WaitIdle();
 
-	/*VKMAP_FOREACH(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool, i)
+	VKMAP_FOREACH(VKPipeline_t *, VKPipelineStateSet_t, program->pipelinePool, i)
 	{
-		vkDestroyPipeline(vk_context.device, program->pipelinePool.list[i].pipeline, VK_GetAllocator());
-	}*/
+		if(vk_backend.currentPipeline == program->pipelinePool.list[i])
+			vk_backend.currentPipeline = NULL;
+		VK_FreePipelineObject(program->pipelinePool.list[i]);
+	}
+	VKMAP_FREE(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool);
+
+	VK_FreeShaderObject(program->pipelineLayout->vertexShader);
+	VK_FreeShaderObject(program->pipelineLayout->fragmentShader);
+	VK_FreePipelineLayoutObject(program->pipelineLayout);
+
+	if(vk_backend.currentProgram == program)
+		R_VK_UseProgram(NULL);
+
+	VKLIST_FINDINDEX(VKShaderProgram_t *, vk_backend.programs, program, VKCMP_EQUALS);
+	VKLIST_FREESLOT(VKShaderProgram_t *, vk_backend.programs, _vkc_index);
+	R_VK_FreeShaderProgram(program);
+
+	shaderProgram->vk_shader = NULL;
 }
 

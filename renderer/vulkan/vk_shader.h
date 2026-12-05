@@ -64,9 +64,10 @@ typedef struct VKShaderProgram_t
     VKBufferMap_t uniformBuffer_fragment; // 片段着色器当前引用的Uniform缓冲区映射
 	VkDescriptorSet descriptorSet[LS_TOTAL]; // 上次绑定的描述符, 如果和当前全局的相同, 则无需重新调用vkCmdBindDescriptorSets
 
-    VKMAP(VKPipeline_t, VKPipelineStateSet_t) pipelinePool; // 渲染管线布局创建的各个状态的渲染管线池
+    VKMAP(VKPipeline_t *, VKPipelineStateSet_t) pipelinePool; // 渲染管线布局创建的各个状态的渲染管线池
 } VKShaderProgram_t;
 
+void RB_VK_DeleteShaderProgram(shaderProgram_t *shaderProgram, bool deleteProgram);
 void R_VK_FreeShaderProgram(VKShaderProgram_t *program);
 void R_VK_CreateVertexShader(VkPipelineShaderStageCreateInfo *createInfo, VkShaderModule module);
 void R_VK_CreateFragmentShader(VkPipelineShaderStageCreateInfo *createInfo, VkShaderModule module);
