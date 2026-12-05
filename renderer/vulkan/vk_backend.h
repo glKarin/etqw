@@ -11,6 +11,15 @@
 #define VKDEBUG_SET_NAME(type, obj, ...)
 #endif
 
+
+#if 1
+#define VKDYNAMIC_RENDERING_ENABLED (vk_context.inDynamicRendering)
+#define VKDYNAMIC_RENDERING_DISABLED (!vk_context.inDynamicRendering)
+#else
+#define VKDYNAMIC_RENDERING_ENABLED (vk_context.dynamicRendering && r_vkUseDynamicRendering.GetBool())
+#define VKDYNAMIC_RENDERING_DISABLED (!vk_context.dynamicRendering || !r_vkUseDynamicRendering.GetBool())
+#endif
+
 /**
  * Uniform描述符类型
  */
@@ -224,6 +233,8 @@ void R_VK_SetRenderSize(int w, int h);
 void R_VK_SetRenderPass(VKRenderPass_t *renderPass, int w, int h);
 void R_VK_BeginMainRenderPass();
 void R_VK_EndMainRenderPass();
+void R_VK_BeginRenderPass(void);
+void R_VK_EndRenderPass(void);
 VKRenderPass_t * R_VK_GetRenderPass( int rst );
 void R_VK_PrintContext(void);
 

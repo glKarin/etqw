@@ -154,6 +154,7 @@ typedef enum VKImageFormatChange_e
 	IFC_SRC_BEFORE_RENDERPASS = 1 << 3, // 传输源在渲染通道开启前
 	IFC_ATTACHMENT_WRITE_ONLY = 1 << 4, // 附件只写
 	IFC_DST_HOST = 1 << 5, // 传输目标在主机映射
+	IFC_DST_FOR_COPY_DEPTH = 1 << 6, // 传输目标来自复制目标. 而不是缓冲区数据传输
 } VKImageFormatChange_t;
 
 /**
@@ -242,6 +243,7 @@ typedef struct VKSwapchain_s
     VKFramebuffer_t *framebuffers; // 帧缓冲区
     int numImages; // 交换链图像数量
     VkFormat format; // 颜色像素格式
+    VkFormat depthStencilFormat; // 深度模板格式
     VkColorSpaceKHR colorSpace; // 颜色空间
     int width, height; // 大小
     uint32_t imageIndex; // 当前呈现的图像索引
@@ -342,6 +344,8 @@ typedef struct VKContext_s
 	bool inCommandRecording; // 当前帧命令缓冲区是否正在记录
 	bool inRenderPass; // 当前帧渲染通道是否开始
 	bool inRenderFrame; // 当前是否在帧begin和end之间
+	bool dynamicRendering; // 是否支持动态渲染
+	bool inDynamicRendering; // 此帧是否使用动态渲染
 	int renderPassStage; // 当前渲染通道阶段
 	VkSampleCountFlagBits multiSample; // 多采样数量
 	
@@ -396,6 +400,8 @@ void VK_DestroySwapchainAndSurface();
 void VK_WaitIdle();
 void VK_BeginRenderPass();
 void VK_EndRenderPass();
+void VK_BeginRendering();
+void VK_EndRendering();
 void VK_ClearSwapchainAttachments();
 void VK_ResetQueryPool(VKQueryPool_t *queryPool);
 void VK_CreatePipelineCache(const void *data, int size);
@@ -406,6 +412,7 @@ bool VK_IsExtensionSupported(const char *name);
 void VK_WaitFrameIdle();
 VKRenderPass_t * VK_GetCurrentRenderPass();
 int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features);
+void VK_EnableDynamicRendering(bool on);
 
 // debug
 void VK_SetObjectName(int objType, uint64_t handle, const char* name);

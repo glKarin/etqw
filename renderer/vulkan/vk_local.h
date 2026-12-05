@@ -53,6 +53,8 @@ extern idCVar r_vkUseGlobalUniform;
 extern idCVar r_vkShrinkStageBuffer;
 extern idCVar r_vkSetDebugInfo;
 extern idCVar r_vkEnableValidationLayer;
+extern idCVar r_vkPhysicalDevice;
+extern idCVar r_vkUseDynamicRendering;
 
 #if IDVK_CONTAINER_SIZE_CONFIG
 extern idCVar r_vkContextPipelineSize;

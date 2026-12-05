@@ -79,40 +79,132 @@ void idFramebuffer::BeginRenderPass_VK()
         {
             VKRenderFramebufferStage_t *stage = &vk_framebuffer.framebuffers[vk_framebuffer.stage];
 
-            VkClearValue clearValues[2];
-            VKARRZERO(clearValues);
-			int numClearValues = 0;
+			if(VKDYNAMIC_RENDERING_ENABLED)
+			{
+				VkRenderingInfo renderingInfo;
+				VKZERO(renderingInfo);
+				renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+				renderingInfo.renderArea.offset.x = 0;
+				renderingInfo.renderArea.offset.y = 0;
+				renderingInfo.renderArea.extent.width = width;
+				renderingInfo.renderArea.extent.height = height;
+				renderingInfo.layerCount = 1;
+				renderingInfo.viewMask = 0;
 
-            if (vk_framebuffer.colorImage)
-            {
-                clearValues[numClearValues].color.float32[0] = 1.0f;
-                clearValues[numClearValues].color.float32[1] = 1.0f;
-                clearValues[numClearValues].color.float32[2] = 1.0f;
-                clearValues[numClearValues].color.float32[3] = 1.0f;
-				numClearValues++;
-            }
-            if (vk_framebuffer.depthStencilImage)
-            {
-                clearValues[numClearValues].depthStencil.depth = 1.0f;
-                clearValues[numClearValues].depthStencil.stencil = 128;
-				numClearValues++;
-            }
+				VkRenderingAttachmentInfo colorAttachmentInfo;
+				if (vk_framebuffer.colorImage)
+				{
+					VKZERO(colorAttachmentInfo);
+					colorAttachmentInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+				}
 
-            VkRenderPassBeginInfo renderPassBeginInfo;
-            VKZERO(renderPassBeginInfo);
-            renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+				VkRenderingAttachmentInfo depthStencilAttachmentInfo;
+				if (vk_framebuffer.depthStencilImage)
+				{
+					VKZERO(depthStencilAttachmentInfo);
+					depthStencilAttachmentInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+				}
 
-            renderPassBeginInfo.renderPass = stage->renderPass->renderPass;
-            renderPassBeginInfo.framebuffer = stage->framebuffer[vk_framebuffer.layer]->framebuffer;
+				if(vk_framebuffer.stage == RSS_CLEAR_OR_DONT_CARE)
+				{
+					if (vk_framebuffer.colorImage)
+					{
+						colorAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+						colorAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+						colorAttachmentInfo.clearValue.color.float32[0] = 1.0f;
+						colorAttachmentInfo.clearValue.color.float32[1] = 1.0f;
+						colorAttachmentInfo.clearValue.color.float32[2] = 1.0f;
+						colorAttachmentInfo.clearValue.color.float32[3] = 1.0f;
+					}
 
-            renderPassBeginInfo.clearValueCount = numClearValues;
-            renderPassBeginInfo.pClearValues = clearValues;
-            renderPassBeginInfo.renderArea.offset.x = 0;
-            renderPassBeginInfo.renderArea.offset.y = 0;
-            renderPassBeginInfo.renderArea.extent.width = width;
-            renderPassBeginInfo.renderArea.extent.height = height;
+					if (vk_framebuffer.depthStencilImage)
+					{
+						depthStencilAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+						depthStencilAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+						depthStencilAttachmentInfo.clearValue.depthStencil.depth = 1.0f;
+						depthStencilAttachmentInfo.clearValue.depthStencil.stencil = 128;
+					}
+				}
+				else // otherelse using load on beginning
+				{
+					if (vk_framebuffer.colorImage)
+					{
+						colorAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+						colorAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+					}
 
-            vkCmdBeginRenderPass(vk_context.currentFrameCommandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+					if (vk_framebuffer.depthStencilImage)
+					{
+						depthStencilAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+						depthStencilAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+					}
+				}
+
+				if (vk_framebuffer.colorImage)
+				{
+					colorAttachmentInfo.imageView = vk_framebuffer.colorImage->imageView;
+					colorAttachmentInfo.imageLayout = vk_framebuffer.colorImage->layout;
+					colorAttachmentInfo.resolveMode = VK_RESOLVE_MODE_NONE;
+					colorAttachmentInfo.resolveImageView = VK_NULL_HANDLE;
+					colorAttachmentInfo.resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+					renderingInfo.colorAttachmentCount = 1;
+					renderingInfo.pColorAttachments = &colorAttachmentInfo;
+				}
+
+				if (vk_framebuffer.depthStencilImage)
+				{
+					depthStencilAttachmentInfo.imageView = vk_framebuffer.depthStencilImage->layerImageViews[vk_framebuffer.layer];
+					depthStencilAttachmentInfo.imageLayout = vk_framebuffer.depthStencilImage->layout;
+					depthStencilAttachmentInfo.resolveMode = VK_RESOLVE_MODE_NONE;
+					depthStencilAttachmentInfo.resolveImageView = VK_NULL_HANDLE;
+					depthStencilAttachmentInfo.resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+					renderingInfo.pDepthAttachment = &depthStencilAttachmentInfo;
+					if(vk_framebuffer.depthStencilImage->type & IA_STENCIL)
+						renderingInfo.pStencilAttachment = &depthStencilAttachmentInfo;
+				}
+
+				vkCmdBeginRendering(vk_context.currentFrameCommandBuffer, &renderingInfo);
+			}
+			else
+			{
+				VkClearValue clearValues[2];
+				VKARRZERO(clearValues);
+				int numClearValues = 0;
+
+				if (vk_framebuffer.colorImage)
+				{
+					clearValues[numClearValues].color.float32[0] = 1.0f;
+					clearValues[numClearValues].color.float32[1] = 1.0f;
+					clearValues[numClearValues].color.float32[2] = 1.0f;
+					clearValues[numClearValues].color.float32[3] = 1.0f;
+					numClearValues++;
+				}
+				if (vk_framebuffer.depthStencilImage)
+				{
+					clearValues[numClearValues].depthStencil.depth = 1.0f;
+					clearValues[numClearValues].depthStencil.stencil = 128;
+					numClearValues++;
+				}
+
+				VkRenderPassBeginInfo renderPassBeginInfo;
+				VKZERO(renderPassBeginInfo);
+				renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+
+				renderPassBeginInfo.renderPass = stage->renderPass->renderPass;
+				renderPassBeginInfo.framebuffer = stage->framebuffer[vk_framebuffer.layer]->framebuffer;
+
+				renderPassBeginInfo.clearValueCount = numClearValues;
+				renderPassBeginInfo.pClearValues = clearValues;
+				renderPassBeginInfo.renderArea.offset.x = 0;
+				renderPassBeginInfo.renderArea.offset.y = 0;
+				renderPassBeginInfo.renderArea.extent.width = width;
+				renderPassBeginInfo.renderArea.extent.height = height;
+
+				vkCmdBeginRenderPass(vk_context.currentFrameCommandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+			}
+
 			stage->renderPass->start = true;
 
 			R_VK_SetRenderPass(stage->renderPass, width, height);
@@ -130,7 +222,10 @@ void idFramebuffer::EndRenderPass_VK()
     {
         if (vk_framebuffer.renderPassBegin)
         {
-            vkCmdEndRenderPass(vk_context.currentFrameCommandBuffer);
+        	if (VKDYNAMIC_RENDERING_ENABLED)
+				vkCmdEndRendering(vk_context.currentFrameCommandBuffer);
+        	else
+				vkCmdEndRenderPass(vk_context.currentFrameCommandBuffer);
 			R_VK_SetRenderPass(NULL, 0, 0);
 			VKRenderFramebufferStage_t *stage = &vk_framebuffer.framebuffers[vk_framebuffer.stage];
 			stage->renderPass->start = false;

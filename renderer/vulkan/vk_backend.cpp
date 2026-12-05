@@ -544,8 +544,9 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
 {
 	VkResult result;
 
-	assert(VK_NULL_HANDLE != program->currentState.renderPass);
-	VkRenderPass pipelineRenderPass = program->currentState.renderPass;
+	assert(VKDYNAMIC_RENDERING_ENABLED || VK_NULL_HANDLE != program->currentState.renderPass);
+
+	const VkRenderPass pipelineRenderPass = VKDYNAMIC_RENDERING_ENABLED ? VK_NULL_HANDLE : program->currentState.renderPass;
 	const int colorAttachmentCount = vk_backend.currentRenderPass->colorAttachments;
 	const VkSampleCountFlagBits sampleCount = vk_backend.currentRenderPass->sampleCount;
 
@@ -723,6 +724,9 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
     dynamicStateCreateInfo.dynamicStateCount = COUNT_OF(dynamicStates);
     dynamicStateCreateInfo.pDynamicStates = dynamicStates;
 
+	// 动态渲染
+	VkPipelineRenderingCreateInfo dynamicRenderingCreateInfo;
+
 	// 创建渲染管线
 	VkGraphicsPipelineCreateInfo graphicsPipelineCreateInfo;
 	VKZERO(graphicsPipelineCreateInfo);
@@ -741,7 +745,19 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
     graphicsPipelineCreateInfo.layout = program->pipelineLayout->pipelineLayout;
     graphicsPipelineCreateInfo.subpass = 0;
     graphicsPipelineCreateInfo.basePipelineHandle = VK_NULL_HANDLE;
-    graphicsPipelineCreateInfo.basePipelineIndex = -1;
+	graphicsPipelineCreateInfo.basePipelineIndex = -1;
+
+	if (VKDYNAMIC_RENDERING_ENABLED) {
+		VKZERO(dynamicRenderingCreateInfo);
+		dynamicRenderingCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+		dynamicRenderingCreateInfo.viewMask = 0;
+		dynamicRenderingCreateInfo.colorAttachmentCount = colorAttachmentCount;
+		dynamicRenderingCreateInfo.pColorAttachmentFormats = &vk_context.swapchain.format;
+		dynamicRenderingCreateInfo.depthAttachmentFormat = vk_context.swapchain.depthStencilFormat;
+		dynamicRenderingCreateInfo.stencilAttachmentFormat = vk_context.swapchain.depthStencilFormat;
+
+		graphicsPipelineCreateInfo.pNext = &dynamicRenderingCreateInfo;
+	}
 
     VKPipeline_t *pipeline;
 	VKHandle_t handle = VK_AllocPipeline(&pipeline);
@@ -763,17 +779,17 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
  */
 static void R_VK_FindProgram(VKShaderProgram_t *program)
 {
-	VKMAP_FINDINDEX(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool, vk_backend.state, GLOBAL_ST_EQUALS);
+	VKMAP_FINDINDEX(VKPipeline_t *, VKPipelineStateSet_t, program->pipelinePool, vk_backend.state, GLOBAL_ST_EQUALS);
 	program->currentState = vk_backend.state;
 	if (_vkc_index >= 0 && _vkc_index < program->pipelinePool.num)
 	{
-		program->pipeline = &program->pipelinePool.list[_vkc_index];
+		program->pipeline = program->pipelinePool.list[_vkc_index];
 	}
 	else
 	{
 		R_VK_CreatePipeline(program);
-		VKMAP_ALLOC(VKPipeline_t, VKPipelineStateSet_t, program->pipelinePool);
-		*_vkc_value = *program->pipeline;
+		VKMAP_ALLOC(VKPipeline_t *, VKPipelineStateSet_t, program->pipelinePool);
+		*_vkc_value = program->pipeline;
 		*_vkc_key = vk_backend.state;
 	}
 }
@@ -812,7 +828,7 @@ static void R_VK_SyncPipelineState()
 {
 	ASSERT_PROGRAM;
 
-	assert(VK_NULL_HANDLE != vk_backend.state.renderPass);
+	assert((VKDYNAMIC_RENDERING_ENABLED) || VK_NULL_HANDLE != vk_backend.state.renderPass);
 
 	if (GLOBAL_ST_EQUALS(vk_backend.currentProgram->currentState, vk_backend.state) && vk_backend.currentPipeline && vk_backend.currentProgram->pipeline == vk_backend.currentPipeline) {
 		return;
@@ -1546,6 +1562,22 @@ void R_VK_DestroyBuffer(VKHandle_t handle)
 	*_vkc_value = handle;
 }
 
+void R_VK_BeginRenderPass(void)
+{
+	if(VKDYNAMIC_RENDERING_ENABLED)
+		VK_BeginRendering();
+	else
+		VK_BeginRenderPass();
+}
+
+void R_VK_EndRenderPass(void)
+{
+	if(VKDYNAMIC_RENDERING_ENABLED)
+		VK_EndRendering();
+	else
+		VK_EndRenderPass();
+}
+
 void R_VK_ResetGlobalState()
 {
 	VKARRZERO(vk_backend.tmu);
@@ -1583,8 +1615,10 @@ void R_VK_BeginFrame()
 	// 上传图像缓冲区
 	R_VK_HandleLoadImageList();
 
+	// 启用动态渲染
+	VK_EnableDynamicRendering(r_vkUseDynamicRendering.GetBool());
     // 发送开始主渲染通道的命令
-    VK_BeginRenderPass();
+	R_VK_BeginRenderPass();
 	// 后端记录帧数+1
 	R_VK_ResetGlobalState();
 	// 重置渲染管线绑定
@@ -1600,7 +1634,7 @@ void R_VK_BeginFrame()
 void R_VK_EndFrame()
 {
     // 发送结束主渲染通道命令
-    VK_EndRenderPass();
+    R_VK_EndRenderPass();
 	R_VK_SetRenderPass(NULL, 0, 0);
 
 	// 上传图像缓冲区
@@ -2319,7 +2353,7 @@ void R_VK_SetRenderSize(int w, int h)
  */
 void R_VK_SetRenderPass(VKRenderPass_t *renderPass, int w, int h)
 {
-	vk_backend.state.renderPass = renderPass ? renderPass->renderPass : VK_NULL_HANDLE;
+	vk_backend.state.renderPass = VKDYNAMIC_RENDERING_DISABLED && renderPass ? renderPass->renderPass : VK_NULL_HANDLE;
 	vk_backend.currentRenderPass = renderPass;
 	R_VK_SetRenderSize(w, h);
 }
@@ -2330,7 +2364,7 @@ void R_VK_BeginMainRenderPass()
 	{
 		if (!vk_context.inRenderPass)
 		{
-			VK_BeginRenderPass();
+			R_VK_BeginRenderPass();
 			R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
 		}
 	}
@@ -2342,7 +2376,7 @@ void R_VK_EndMainRenderPass()
 	{
 		if (vk_context.inRenderPass)
 		{
-			VK_EndRenderPass();
+			R_VK_EndRenderPass();
 			R_VK_SetRenderPass(NULL, 0, 0);
 		}
 	}
@@ -2455,7 +2489,7 @@ void R_VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, in
 	const bool inRenderPass = vk_context.inRenderPass;
 
 	if(inRenderPass)
-		VK_EndRenderPass();
+		R_VK_EndRenderPass();
 
 #if 0
 	if(width == dstWidth && height == dstHeight)
@@ -2476,7 +2510,7 @@ void R_VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, in
 	*/
 	if(inRenderPass)
 	{
-		VK_BeginRenderPass();
+		R_VK_BeginRenderPass();
 		R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
 	}
 }
@@ -2486,7 +2520,7 @@ void R_VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int wi
 	const bool inRenderPass = vk_context.inRenderPass;
 
 	if(inRenderPass)
-		VK_EndRenderPass();
+		R_VK_EndRenderPass();
 
 #if 0
 	if(width == dstWidth && height == dstHeight)
@@ -2498,7 +2532,7 @@ void R_VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int wi
 
 	if(inRenderPass)
 	{
-		VK_BeginRenderPass();
+		R_VK_BeginRenderPass();
 		R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
 	}
 }

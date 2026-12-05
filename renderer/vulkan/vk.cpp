@@ -10,6 +10,8 @@
 
 #define VKCONTEXT_ALLOCATOR vk_context.allocator
 
+#define VKSWAPCHAIN_DEPTHSTENCIL_FORMAT VK_FORMAT_D24_UNORM_S8_UINT
+
 #if IDVK_CONTAINER_SIZE_CONFIG
 
 #define IDVK_PILELINE_INIT_SIZE ( r_vkContextPipelineSize.GetInteger() )
@@ -76,7 +78,9 @@
 
 #define currentSwapchainImage swapchain.framebuffers[vk_context.swapchain.imageIndex].image
 #define currentSwapchainDepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].depthStencilImage
+#define currentSwapchainMSAAImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaImage
 #define currentSwapchainMSAADepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaDepthStencilImage
+
 #define currentFrameImageAvailableSemaphore imageAvailableSemaphores[vk_context.frameIndex]
 #define currentFrameRenderFinishedSemaphore renderFinishedSemaphores[vk_context.frameIndex]
 #define currentFrameInFlightFence inFlightFences[vk_context.frameIndex]
@@ -106,6 +110,22 @@ typedef HWND WindowHandle_t;
 #else
 typedef void * WindowHandle_t;
 #endif
+
+typedef enum VKPhysicalDeviceScore_s
+{
+	PDS_INVALID = -1,
+	PDS_BASE = 0,
+	PDS_GRAPHICS_QUEUE = 1000000000,
+	PDS_REQUIRED_EXTERNSIONS = 100000000,
+	PDS_EXTRAS_EXTERNSIONS = 1000000,
+	PDS_GPU_EXT = 90000000,
+	PDS_GPU_INT = 80000000,
+	PDS_GPU_VIR = 70000000,
+	PDS_GPU_CPU = 60000000,
+	PDS_GPU_OTHER = 50000000,
+	PDS_MEMORY = 1,
+	PDS_REQUIRED = PDS_GRAPHICS_QUEUE + PDS_REQUIRED_EXTERNSIONS,
+} VKPhysicalDeviceScore_t;
 
 static VKInitParm_t vk_initParms;
 
@@ -240,9 +260,9 @@ void VK_GetPhysicalDeviceInfo(VkPhysicalDevice physicalDevice)
     vk_context.physicalDeviceProperties = physicalDeviceProperties;
     vk_context.physicalDeviceFeatures = physicalDeviceFeatures;
 
-    Sys_Printf("Check memory features: \n");
     VkPhysicalDeviceMemoryProperties memProperties;
     vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
+    Sys_Printf("Check memory features: %u\n", memProperties.memoryTypeCount);
     for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
         Sys_Printf("%2u: %s, %llu, %s\n", i, VK_BitToName_VkMemoryPropertyFlagBits(memProperties.memoryTypes[i].propertyFlags), (unsigned long long)memProperties.memoryHeaps[memProperties.memoryTypes[i].heapIndex].size, VK_BitToName_VkMemoryHeapFlagBits(memProperties.memoryHeaps[memProperties.memoryTypes[i].heapIndex].flags));
     }
@@ -602,47 +622,108 @@ int VK_QueryPhysicalDeviceGraphicsQueueFamilyIndex(VkPhysicalDevice pd, int mask
  * @param pd 物理设备
  * @return bool
  */
-bool VK_CheckPhysicalDevice(VkPhysicalDevice pd)
+int VK_CheckPhysicalDevice(VkPhysicalDevice pd, int index)
 {
+    int ret = PDS_BASE;
+
     const char *requireExtensions[] = {
             VK_KHR_SWAPCHAIN_EXTENSION_NAME,
     };
 
+	VkPhysicalDeviceProperties physicalDeviceProperties;
+	vkGetPhysicalDeviceProperties(pd, &physicalDeviceProperties);
+
     char **deviceExtensions = NULL;
     int num = VK_QueryPhysicalDeviceExtensions(pd, &deviceExtensions);
-    if(num <= 0)
+    if(num > 0)
+	{
+		const int count = COUNT_OF(requireExtensions);
+		bool hasExt = false;
+		for (int i = 0; i < num; i++) {
+			int res = 0;
+			for (int m = 0; m < count; m++) {
+				if(!strcmp(deviceExtensions[i], requireExtensions[m]))
+					res++;
+			}
+			if(res == count)
+			{
+				hasExt = true;
+				ret += PDS_REQUIRED_EXTERNSIONS;
+				break;
+			}
+		}
+
+		if(hasExt)
+		{
+			num = VK_QueryPhysicalDeviceQueueFamily(pd, NULL);
+			if(num > 0)
+			{
+				ret += PDS_GRAPHICS_QUEUE;
+			}
+			else
+				ret = PDS_INVALID;
+		}
+		else
+			ret = PDS_INVALID;
+
+		VKFREE(deviceExtensions);
+
+		if(ret >= 0)
+		{
+			switch(physicalDeviceProperties.deviceType)
+			{
+				case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+					ret += PDS_GPU_EXT;
+					break;
+				case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+					ret += PDS_GPU_INT;
+					break;
+				case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+					ret += PDS_GPU_VIR;
+					break;
+				case VK_PHYSICAL_DEVICE_TYPE_CPU:
+					ret += PDS_GPU_CPU;
+					break;
+				case VK_PHYSICAL_DEVICE_TYPE_OTHER:
+					//default:
+					ret += PDS_GPU_OTHER;
+					break;
+			}
+
+			VkDeviceSize memorySize = 0;
+			VkPhysicalDeviceMemoryProperties memProperties;
+			vkGetPhysicalDeviceMemoryProperties(pd, &memProperties);
+			for (uint32_t i = 0; i < memProperties.memoryHeapCount; i++) {
+				if(memProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+					memorySize += memProperties.memoryHeaps[i].size;
+			}
+
+			ret += memorySize / (VkDeviceSize)(1024 * 1024) * PDS_MEMORY;
+		}
+	}
+	else
     {
-        Sys_Printf("Missing Vulkan device extensions!\n");
-        return false;
+        //Sys_Printf("Missing Vulkan device extensions!\n");
+        ret = PDS_INVALID;
     }
 
-    const int count = COUNT_OF(requireExtensions);
-    int hasExt = 0;
-    for (int i = 0; i < num; i++) {
-        int res = 0;
-        for (int m = 0; m < count; m++) {
-            if(!strcmp(deviceExtensions[i], requireExtensions[m]))
-                res++;
-        }
-        if(res == count)
-        {
-            hasExt = 1;
-            break;
-        }
-    }
-
-    bool ret = false;
-    if(hasExt)
-    {
-        num = VK_QueryPhysicalDeviceQueueFamily(pd, NULL);
-        if(num > 0)
-        {
-            ret = true;
-        }
-    }
-    VKFREE(deviceExtensions);
-
+	Sys_Printf("Physics device %d %s: %d\n", index, physicalDeviceProperties.deviceName, ret);
     return ret;
+}
+
+static bool VK_IsSupportDynamicRendering(void)
+{
+	VkPhysicalDeviceDynamicRenderingFeatures dynamicRenderingFeature;
+	VKZERO(dynamicRenderingFeature);
+	dynamicRenderingFeature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
+    VkPhysicalDeviceFeatures2 physicalDeviceFeatures2;
+	VKZERO(physicalDeviceFeatures2);
+	physicalDeviceFeatures2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+	physicalDeviceFeatures2.pNext = &dynamicRenderingFeature;
+	vkGetPhysicalDeviceFeatures2(vk_context.physicalDevice, &physicalDeviceFeatures2);
+    Sys_Printf("Dynamic renderering: %s\n", dynamicRenderingFeature.dynamicRendering ? "support" : "missing");
+	
+	return dynamicRenderingFeature.dynamicRendering;
 }
 
 static VkSampleCountFlagBits VK_GetSupportSampleCount(int count)
@@ -676,23 +757,44 @@ static VkSampleCountFlagBits VK_GetSupportSampleCount(int count)
  */
 void VK_ChoosePhysicalDevice()
 {
+	int index = -1;
+	int score = -1;
     for (int i = 0; i < vk_context.numPhysicalDevices; i++) {
-        if(VK_CheckPhysicalDevice(vk_context.physicalDevices[i]))
-        {
-            vk_context.physicalDevice = vk_context.physicalDevices[i];
-            break;
-        }
+        int ps = VK_CheckPhysicalDevice(vk_context.physicalDevices[i], i);
+
+		if(ps < PDS_REQUIRED)
+			continue;
+
+		if(ps > score)
+		{
+			score = ps;
+			index = i;
+		}
     }
-    if(vk_context.physicalDevice == VK_NULL_HANDLE)
-    {
-        Sys_Error("Choose null physical device!\n");
-        return;
-    }
+
+	if(r_vkPhysicalDevice.GetInteger() >= 0 && r_vkPhysicalDevice.GetInteger() < vk_context.numPhysicalDevices)
+	{
+		index = r_vkPhysicalDevice.GetInteger();
+		Sys_Printf("Force choose physical device %d\n", index);
+	}
+	else
+	{
+		if(index < 0)
+		{
+			Sys_Error("Choose null physical device!\n");
+			return;
+		}
+
+		Sys_Printf("Choose physical device %d: %d\n", index, score);
+	}
+
+	vk_context.physicalDevice = vk_context.physicalDevices[index];
 
     vk_context.numPhysicalExtensions = VK_QueryPhysicalDeviceExtensions(vk_context.physicalDevice, &vk_context.physicalExtensions);
     vk_context.numPhysicalValidationLayers = VK_QueryPhysicalDeviceValidationLayers(vk_context.physicalDevice, &vk_context.physicalValidationLayers);
 
     vk_context.multiSample = VK_GetSupportSampleCount(vk_initParms.sampleCount);
+    vk_context.dynamicRendering = VK_IsSupportDynamicRendering();
 }
 
 /**
@@ -916,7 +1018,7 @@ void VK_GetSwapchainImages()
 		image->usage = IU_ATTACHMENT;
 		image->layers = 1;
 		image->cubeMap = false;
-		image->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		image->layout = VK_IMAGE_LAYOUT_UNDEFINED;
 		image->currentImageView = 0;
         image->type = IA_COLOR;
         image->aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -935,8 +1037,8 @@ static void VK_CreateSwapchainDepthImages()
 {
     for (int i = 0; i < vk_context.swapchain.numImages; i++)
     {
-        VK_CreateImage(&vk_context.swapchain.framebuffers[i].depthStencilImage, vk_context.swapchain.width, vk_context.swapchain.height, VK_FORMAT_D24_UNORM_S8_UINT, false, 1, 1, IU_ATTACHMENT, 0, true);
-        vk_context.swapchain.framebuffers[i].depthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VK_CreateImage(&vk_context.swapchain.framebuffers[i].depthStencilImage, vk_context.swapchain.width, vk_context.swapchain.height, vk_context.swapchain.depthStencilFormat, false, 1, 1, IU_ATTACHMENT, 0, true);
+        vk_context.swapchain.framebuffers[i].depthStencilImage.layout = VK_IMAGE_LAYOUT_UNDEFINED;
     }
 }
 
@@ -947,7 +1049,7 @@ static void VK_CreateSwapchainMSAAColorImages()
     for (int i = 0; i < vk_context.swapchain.numImages; i++)
     {
         VK_CreateImage(&vk_context.swapchain.framebuffers[i].msaaImage, vk_context.swapchain.width, vk_context.swapchain.height, vk_context.swapchain.format, false, 1, 1, IU_ATTACHMENT, vk_context.multiSample, true);
-        vk_context.swapchain.framebuffers[i].msaaImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        vk_context.swapchain.framebuffers[i].msaaImage.layout = VK_IMAGE_LAYOUT_UNDEFINED;
     }
 }
 
@@ -957,8 +1059,8 @@ static void VK_CreateSwapchainMSAADepthStencilImages()
         return;
     for (int i = 0; i < vk_context.swapchain.numImages; i++)
     {
-        VK_CreateImage(&vk_context.swapchain.framebuffers[i].msaaDepthStencilImage, vk_context.swapchain.width, vk_context.swapchain.height, VK_FORMAT_D24_UNORM_S8_UINT, false, 1, 1, IU_ATTACHMENT, vk_context.multiSample, true);
-        vk_context.swapchain.framebuffers[i].msaaDepthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VK_CreateImage(&vk_context.swapchain.framebuffers[i].msaaDepthStencilImage, vk_context.swapchain.width, vk_context.swapchain.height, vk_context.swapchain.depthStencilFormat, false, 1, 1, IU_ATTACHMENT, vk_context.multiSample, true);
+        vk_context.swapchain.framebuffers[i].msaaDepthStencilImage.layout = VK_IMAGE_LAYOUT_UNDEFINED;
     }
 }
 
@@ -1047,6 +1149,7 @@ void VK_CreateSwapchain()
     vk_context.swapchain.width = vk_initParms.windowWidth > 0 ? vk_initParms.windowWidth : surfaceCapabilities.currentExtent.width;
     vk_context.swapchain.height = vk_initParms.windowHeight > 0 ? vk_initParms.windowHeight : surfaceCapabilities.currentExtent.height;
     vk_context.swapchain.format = targetFormat.format;
+    vk_context.swapchain.depthStencilFormat = VKSWAPCHAIN_DEPTHSTENCIL_FORMAT;
     vk_context.swapchain.colorSpace = targetFormat.colorSpace;
     uint32_t queueFamilyIndexs[] = {
             vk_context.graphicsQueue.familyIndex
@@ -1129,6 +1232,13 @@ void VK_CreateDevice()
     enabledFeatures.fillModeNonSolid = vk_context.physicalDeviceFeatures.fillModeNonSolid;
     enabledFeatures.occlusionQueryPrecise = vk_context.physicalDeviceFeatures.occlusionQueryPrecise;
 
+    VkPhysicalDeviceDynamicRenderingFeatures dynamicRenderingFeature;
+    if (vk_context.dynamicRendering) {
+        VKZERO(dynamicRenderingFeature);
+        dynamicRenderingFeature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
+        dynamicRenderingFeature.dynamicRendering = VK_TRUE;
+    }
+
     VkDeviceCreateInfo deviceCreateInfo;
     VKZERO(deviceCreateInfo);
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -1139,6 +1249,7 @@ void VK_CreateDevice()
     deviceCreateInfo.queueCreateInfoCount = num; // 逻辑设备启用的队列数量
     deviceCreateInfo.pQueueCreateInfos = deviceQueueCreateInfos; // 逻辑设备启用的队列数组
     deviceCreateInfo.pEnabledFeatures = &enabledFeatures; // 启用的支持
+    deviceCreateInfo.pNext = &dynamicRenderingFeature;
 
     VkResult result = vkCreateDevice(vk_context.physicalDevice, &deviceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.device);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateDevice");
@@ -1197,17 +1308,17 @@ static void VK_CreateLoadRenderPass()
     attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 模版附件加载时执行操作
     attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // 模版附件存储时执行操作
     attachments[0].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // 交换链图像附件初始布局
-    attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; // 交换链图像附件最终布局
+    attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // 交换链图像附件最终布局
 
     // 深度+模版附件
-    attachments[1].format = VK_FORMAT_D24_UNORM_S8_UINT; // 深度图像格式
+    attachments[1].format = vk_context.swapchain.depthStencilFormat; // 深度图像格式
     attachments[1].samples = vk_context.multiSample; // 采样数
     attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; // 深度附件加载时执行操作
     attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE; // 深度附件存储时的操作
     attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD; // 模版附件加载时执行操作
     attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE; // 模版附件存储时执行操作
     attachments[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // 交换链图像附件初始布局
-    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; // 交换链图像附件最终布局
+    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // 交换链图像附件最终布局
 
     if (VKMSAA_ENABLED)
     {
@@ -1219,7 +1330,7 @@ static void VK_CreateLoadRenderPass()
         attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 模版附件加载时执行操作
         attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // 模版附件存储时执行操作
         attachments[2].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // 交换链图像附件初始布局
-        attachments[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; // 交换链图像附件最终布局
+        attachments[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // 交换链图像附件最终布局
     }
 
     // 图像附件
@@ -1313,17 +1424,17 @@ void VK_CreateRenderPass()
     attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 模版附件加载时执行操作
     attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // 模版附件存储时执行操作
     attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; // 交换链图像附件初始布局
-    attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; // 交换链图像附件最终布局
+    attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // 交换链图像附件最终布局
 
     // 深度+模版附件
-    attachments[1].format = VK_FORMAT_D24_UNORM_S8_UINT; // 深度图像格式
+    attachments[1].format = vk_context.swapchain.depthStencilFormat; // 深度图像格式
     attachments[1].samples = vk_context.multiSample; // 采样数
     attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 深度附件加载时执行操作
     attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE; // 深度附件存储时的操作
     attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 模版附件加载时执行操作
     attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE; // 模版附件存储时执行操作
     attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; // 交换链图像附件初始布局
-    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; // 交换链图像附件最终布局
+    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // 交换链图像附件最终布局
 
     if (VKMSAA_ENABLED)
     {
@@ -1335,7 +1446,7 @@ void VK_CreateRenderPass()
         attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 模版附件加载时执行操作
         attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // 模版附件存储时执行操作
         attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; // 交换链图像附件初始布局
-        attachments[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR; // 交换链图像附件最终布局
+        attachments[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // 交换链图像附件最终布局
     }
 
     // 图像附件
@@ -1567,16 +1678,27 @@ void VK_CreateTransferDstBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool f
 void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool flush)
 {
 	VKASSERT_THREAD;
-	VkMemoryPropertyFlags bits = 0;
+	VkMemoryPropertyFlags requiredFlags = 0;
+	VkMemoryPropertyFlags preferredFlags = 0;
 	if(map)
 	{
-		bits |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+		requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+		preferredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 		if(flush)
-			bits |= VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+		{
+			requiredFlags |= VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+			preferredFlags |= VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+		}
+		else
+		{
+			requiredFlags |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+			preferredFlags |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+		}
 	}
 	else
 	{
-		bits |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+		requiredFlags |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+		preferredFlags |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 		usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 	}
 	
@@ -1591,7 +1713,8 @@ void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool f
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
     VmaMemoryRequirements memReq;
 	VKZERO(memReq);
-	memReq.requiredFlags = bits;
+	memReq.requiredFlags = requiredFlags;
+	memReq.preferredFlags = preferredFlags;
     memReq.usage = VMA_MEMORY_USAGE_UNKNOWN;
 	if(map)
 	{
@@ -1619,7 +1742,7 @@ void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool f
     VkMemoryRequirements memoryRequirements;
     vkGetBufferMemoryRequirements(vk_context.device, buffer, &memoryRequirements);
 
-    int memoryTypeIndex = VK_QueryPhysicalDeviceMemoryType(vk_context.physicalDevice, memoryRequirements.memoryTypeBits, bits);
+    int memoryTypeIndex = VK_QueryPhysicalDeviceMemoryType(vk_context.physicalDevice, memoryRequirements.memoryTypeBits, requiredFlags);
     VkMemoryAllocateInfo memoryAllocateInfo;
     VKZERO(memoryAllocateInfo);
     memoryAllocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -1639,8 +1762,8 @@ void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool f
 #endif
 
     ret->buffer = buffer;
-	ret->map = bits & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-	ret->flush = bits & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+	ret->map = requiredFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+	ret->flush = requiredFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 }
 
 void * VK_MapBuffer(VKBuffer_t *buffer, int offset, int size)
@@ -1772,12 +1895,16 @@ void VK_ReadBuffer(VKBuffer_t *buffer, void *dst, int offset, int size, void *pt
  */
 void VK_CreateDescriptorPool(VKDescriptorPool_t *descriptorPool, int numUniforms, int numSamplers)
 {
-    VkDescriptorPoolSize descriptorPoolSizes[2];
+    VkDescriptorPoolSize descriptorPoolSizes[3];
     int numDescriptorPoolSizes = 0;
 
     //if (numUniforms > 0)
     {
         descriptorPoolSizes[numDescriptorPoolSizes].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; // Uniform块
+        descriptorPoolSizes[numDescriptorPoolSizes].descriptorCount = IDVK_DESCRIPTOR_POOL_SIZE_UBO; // Uniform块数量
+        numDescriptorPoolSizes++;
+
+        descriptorPoolSizes[numDescriptorPoolSizes].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; // Uniform块
         descriptorPoolSizes[numDescriptorPoolSizes].descriptorCount = IDVK_DESCRIPTOR_POOL_SIZE_UBO; // Uniform块数量
         numDescriptorPoolSizes++;
     }
@@ -2313,6 +2440,117 @@ void VK_EndCommandBuffer()
     }
 }
 
+void VK_BeginRendering()
+{
+    if (vk_context.inRenderPass)
+    {
+        common->Error("VK_BeginRendering: Vulkan main dynamic rendering is beginning");
+        return;
+    }
+	VKRenderPass_t *renderPass;
+
+	VkRenderingInfo renderingInfo;
+	VKZERO(renderingInfo);
+	renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    renderingInfo.renderArea.offset.x = 0;
+    renderingInfo.renderArea.offset.y = 0;
+    renderingInfo.renderArea.extent.width = vk_context.swapchain.width;
+    renderingInfo.renderArea.extent.height = vk_context.swapchain.height;
+	renderingInfo.layerCount = 1;
+	renderingInfo.viewMask = 0;
+
+	VkRenderingAttachmentInfo colorAttachmentInfo;
+	VKZERO(colorAttachmentInfo);
+	colorAttachmentInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+
+	VkRenderingAttachmentInfo depthStencilAttachmentInfo;
+	VKZERO(depthStencilAttachmentInfo);
+	depthStencilAttachmentInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+
+	if(VKMSAA_ENABLED)
+	{
+		colorAttachmentInfo.imageView = vk_context.currentSwapchainMSAAImage.imageView;
+		colorAttachmentInfo.imageLayout = vk_context.currentSwapchainMSAAImage.layout;
+		colorAttachmentInfo.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+		colorAttachmentInfo.resolveImageView = vk_context.currentSwapchainImage.imageView;
+		colorAttachmentInfo.resolveImageLayout = vk_context.currentSwapchainImage.layout;
+
+		depthStencilAttachmentInfo.imageView = vk_context.currentSwapchainMSAADepthStencilImage.imageView;
+		depthStencilAttachmentInfo.imageLayout = vk_context.currentSwapchainMSAADepthStencilImage.layout;
+		depthStencilAttachmentInfo.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+		depthStencilAttachmentInfo.resolveImageView = vk_context.currentSwapchainDepthStencilImage.imageView;
+		depthStencilAttachmentInfo.resolveImageLayout = vk_context.currentSwapchainDepthStencilImage.layout;
+	}
+	else
+	{
+		colorAttachmentInfo.imageView = vk_context.currentSwapchainImage.imageView;
+		colorAttachmentInfo.imageLayout = vk_context.currentSwapchainImage.layout;
+		colorAttachmentInfo.resolveMode = VK_RESOLVE_MODE_NONE;
+		colorAttachmentInfo.resolveImageView = VK_NULL_HANDLE;
+		colorAttachmentInfo.resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+		depthStencilAttachmentInfo.imageView = vk_context.currentSwapchainDepthStencilImage.imageView;
+		depthStencilAttachmentInfo.imageLayout = vk_context.currentSwapchainDepthStencilImage.layout;
+		depthStencilAttachmentInfo.resolveMode = VK_RESOLVE_MODE_NONE;
+		depthStencilAttachmentInfo.resolveImageView = VK_NULL_HANDLE;
+		depthStencilAttachmentInfo.resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	}
+
+	if(vk_context.renderPassStage == RSS_NONE)
+	{
+		colorAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		colorAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	    colorAttachmentInfo.clearValue.color.float32[0] = 1.0f;
+	    colorAttachmentInfo.clearValue.color.float32[1] = 1.0f;
+	    colorAttachmentInfo.clearValue.color.float32[2] = 1.0f;
+	    colorAttachmentInfo.clearValue.color.float32[3] = 1.0f;
+
+		depthStencilAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		depthStencilAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	    depthStencilAttachmentInfo.clearValue.depthStencil.depth = 1.0f;
+	    depthStencilAttachmentInfo.clearValue.depthStencil.stencil = 128;
+
+		renderPass = &vk_context.renderPass;
+	}
+	else // otherelse using load on beginning
+	{
+		colorAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		colorAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+
+		depthStencilAttachmentInfo.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		depthStencilAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+
+		renderPass = &vk_context.loadRenderPass;
+	}
+
+	renderingInfo.colorAttachmentCount = 1;
+	renderingInfo.pColorAttachments = &colorAttachmentInfo;
+	renderingInfo.pDepthAttachment = &depthStencilAttachmentInfo;
+	renderingInfo.pStencilAttachment = &depthStencilAttachmentInfo;
+
+	vkCmdBeginRendering(vk_context.currentFrameCommandBuffer, &renderingInfo);
+
+    vk_context.inRenderPass = true;
+	vk_context.renderPassStage++;
+	renderPass->start = true;
+}
+
+void VK_EndRendering()
+{
+    if (vk_context.inRenderPass)
+    {
+		VK_GetCurrentRenderPass()->start = false;
+        vk_context.inRenderPass = false;
+
+        vkCmdEndRendering(vk_context.currentFrameCommandBuffer);
+    }
+    else
+    {
+        common->Error("VK_EndRendering: Vulkan main dynamic rendering is not beginning");
+        return;
+    }
+}
+
 /**
  * 开始主渲染通道
  */
@@ -2586,7 +2824,7 @@ static void VK_ResolveDepthStencilAttachmentImage(VKImage_t *image, int x, int y
 
 void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int mask)
 {
-    if (VKMSAA_ENABLED)
+    if (VKMSAA_ENABLED && VKDYNAMIC_RENDERING_DISABLED)
     {
         VK_ResolveDepthStencilAttachmentImage(image, x, y, width, height, dstX, dstY, mask);
         return;
@@ -2603,7 +2841,8 @@ void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY, cmd);
 
-    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
+    assert(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY_DEPTH, cmd);
 
     VkImageCopy imageCopy;
     VKZERO(imageCopy);
@@ -2815,6 +3054,38 @@ void VK_Present()
 }
 
 /**
+ * 转换交换链图像布局为附件
+ */
+static void VK_ResetSwapchainImageLayout(void) {
+    if (VKDYNAMIC_RENDERING_ENABLED) {
+        assert(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VK_ChangeImageLayout(&vk_context.currentSwapchainImage, vk_context.currentSwapchainImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+
+        assert(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+
+        if (VKMSAA_ENABLED) {
+            assert(vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAAImage, vk_context.currentSwapchainMSAAImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+
+            assert(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+        }
+    } else {
+        vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // layout change by render pass
+        if (VKMSAA_ENABLED) {
+            assert(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+
+            vk_context.currentSwapchainMSAAImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            vk_context.currentSwapchainMSAADepthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        } else {
+            vk_context.currentSwapchainDepthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // layout change by render pass
+        }
+    }
+}
+
+/**
  * 开始渲染当前帧
  * @return 当前帧索引(0 - NUM_INFLIGHT_FRAME-1)
  */
@@ -2829,7 +3100,7 @@ int VK_BeginFrame()
     // 重置并开始当前帧的命令缓冲区
     VK_BeginCommandBuffer();
     // 发送将交换链图像布局转为附件布局命令
-    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0, vk_context.currentFrameCommandBuffer);
+    VK_ResetSwapchainImageLayout();
     // 重置为使用初始渲染通道
     vk_context.renderPassStage = RSS_NONE;
     // 发送开始主渲染通道的命令
@@ -3185,6 +3456,11 @@ bool VK_IsExtensionSupported(const char *name)
             return true;
     }
     return false;
+}
+
+void VK_EnableDynamicRendering(bool on) {
+    if (vk_context.dynamicRendering)
+        vk_context.inDynamicRendering = on;
 }
 
 int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features)
@@ -4442,7 +4718,7 @@ void VK_FreeShaderObject(VkShaderModule shader)
     if (VK_NULL_HANDLE != shader)
     {
         VKLIST_FINDINDEX(VkShaderModule, vk_context.shaders, shader, VKCMP_EQUALS);
-        if (_vkc_index != -1)
+        if (VKLIST_HANDLE_IS_VALID(VkShaderModule, vk_context.shaders, _vkc_index))
         {
             VKLIST_FREESLOT(VkShaderModule, vk_context.shaders, _vkc_index);
             vkDestroyShaderModule(vk_context.device, shader, VKCONTEXT_ALLOCATOR);
@@ -4455,7 +4731,7 @@ void VK_FreePipelineLayoutObject(VKPipelineLayout_t *pipelineLayout)
     if (pipelineLayout)
     {
         VKPTRLIST_FINDINDEX(VKPipelineLayout_t, vk_context.pipelineLayouts, pipelineLayout, VKCMP_EQUALS);
-        if (_vkc_index != -1)
+        if (VKLIST_HANDLE_IS_VALID(VKPipelineLayout_t, vk_context.pipelineLayouts, _vkc_index))
         {
             VK_DestroyPipelineLayout(pipelineLayout);
             VKPTRLIST_FREESLOT(VKPipelineLayout_t, vk_context.pipelineLayouts, _vkc_index);
@@ -4468,7 +4744,7 @@ void VK_FreePipelineObject(VKPipeline_t *pipeline)
     if (pipeline)
     {
         VKPTRLIST_FINDINDEX(VKPipeline_t, vk_context.pipelines, pipeline, VKCMP_EQUALS);
-        if (_vkc_index != -1)
+        if (VKLIST_HANDLE_IS_VALID(VKPipeline_t, vk_context.pipelines, _vkc_index))
         {
             VK_DestroyPipeline(pipeline);
             VKPTRLIST_FREESLOT(VKPipeline_t, vk_context.pipelines, _vkc_index);
@@ -4624,14 +4900,20 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 			}
 			break;
 		case VK_IMAGE_LAYOUT_UNDEFINED: // 源布局是未定义
-			srcAccess = 0; // 无写入码
 			if(flags & IFC_DST_FOR_COPY) // 如果是用于复制
 			{
 			    srcStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
+			    srcAccess = 0; // 无写入码
 			}
+	        else if(flags & IFC_DST_FOR_COPY_DEPTH) // 如果是用于复制源
+	        {
+	            srcAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; // 深度模版附件写入码
+			    srcStages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT; // 早期/后期片段测试阶段
+	        }
 			else // 如果是用于传输
 			{
 			    srcStages = VK_PIPELINE_STAGE_HOST_BIT; // 主机映射阶段
+			    srcAccess = 0; // 无写入码
 			}
 			break;
 		default:
@@ -4741,9 +5023,9 @@ char * VK_DebugContext(void)
     VKSTR_APPEND(str, "Pipelines: %d/%d\n", vk_context.pipelines.num, vk_context.pipelines.size);
 
 #define VKPOOL_CHECK_OPT(...) VKSTR_APPEND(str, __VA_ARGS__)
-    VKPOOL_CHECK(VKImage_t, vk_context.images, VKPOOL_CHECK_OPT);
-    VKPOOL_CHECK(VKBuffer_t, vk_context.buffers, VKPOOL_CHECK_OPT);
-    VKPOOL_CHECK(VKQueryPool_t, vk_context.querys, VKPOOL_CHECK_OPT);
+    VKPOOL2_CHECK(VKImage_t, vk_context.images, VKPOOL_CHECK_OPT);
+    VKPOOL2_CHECK(VKBuffer_t, vk_context.buffers, VKPOOL_CHECK_OPT);
+    VKPOOL2_CHECK(VKQueryPool_t, vk_context.querys, VKPOOL_CHECK_OPT);
 
 	return str;
 }

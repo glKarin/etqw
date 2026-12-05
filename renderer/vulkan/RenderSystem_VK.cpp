@@ -9,6 +9,8 @@ idCVar r_vkSetDebugInfo("r_vkSetDebugInfo", "0", CVAR_INTEGER | CVAR_RENDERER, "
 idCVar r_vkEnableValidationLayer("r_vkEnableValidationLayer", "0", CVAR_BOOL | CVAR_RENDERER, "[Vulkan]: enable validation layer");
 idCVar r_vkUseGlobalUniform("r_vkUseGlobalUniform", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using global uniform");
 idCVar r_vkShrinkStageBuffer("r_vkShrinkStageBuffer", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: shrink stage buffer");
+idCVar r_vkPhysicalDevice("r_vkPhysicalDevice", "-1", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: force select physical device");
+idCVar r_vkUseDynamicRendering("r_vkUseDynamicRendering", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using dynamic rendering");
 
 #define VKCVAR_ELEMENT_RANGE , 1, (float)INT_MAX
 #define VKCVAR_MEMORY_RANGE , 1, (float)INT_MAX

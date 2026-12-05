@@ -1163,7 +1163,7 @@ void idImage::CopyFramebuffer_VK(int x, int y, int imageWidth, int imageHeight, 
 	const bool inRenderPass = vk_context.inRenderPass;
 
 	if(inRenderPass)
-		VK_EndRenderPass();
+		R_VK_EndRenderPass();
 
 	Bind();
 
@@ -1251,7 +1251,7 @@ void idImage::CopyFramebuffer_VK(int x, int y, int imageWidth, int imageHeight, 
 
 	if(inRenderPass)
 	{
-		VK_BeginRenderPass();
+		R_VK_BeginRenderPass();
 		R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
 	}
 
@@ -1290,7 +1290,7 @@ void idImage::CopyDepthbuffer_VK(int x, int y, int imageWidth, int imageHeight)
 	const bool inRenderPass = vk_context.inRenderPass;
 
 	if(inRenderPass)
-		VK_EndRenderPass();
+		R_VK_EndRenderPass();
 
 	Bind();
 
@@ -1346,7 +1346,7 @@ void idImage::CopyDepthbuffer_VK(int x, int y, int imageWidth, int imageHeight)
 
 	if(inRenderPass)
 	{
-		VK_BeginRenderPass();
+		R_VK_BeginRenderPass();
 		R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
 	}
 }
@@ -1363,7 +1363,7 @@ void idImage::CopyStencilbuffer_VK(int x, int y, int imageWidth, int imageHeight
 	const bool inRenderPass = vk_context.inRenderPass;
 
 	if(inRenderPass)
-		VK_EndRenderPass();
+		R_VK_EndRenderPass();
 
 	Bind();
 
@@ -1419,7 +1419,7 @@ void idImage::CopyStencilbuffer_VK(int x, int y, int imageWidth, int imageHeight
 
 	if(inRenderPass)
 	{
-		VK_BeginRenderPass();
+		R_VK_BeginRenderPass();
 		R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
 	}
 }

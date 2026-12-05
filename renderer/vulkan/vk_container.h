@@ -302,7 +302,7 @@ typedef struct VKPoolRecycleNode_s
 
 #define VKPOOL2_RESIZE(T, pool) VKPOOL2_RESIZE2(T, (pool).list, (pool).size, (pool).num, (pool).granularity)
 
-#define VKPOOL2_FREE2(T, data, size, num, base, next, recycle) \
+#define VKPOOL2_FREE2(T, data, size, _num, base, next, recycle) \
 	if(data) { \
 		for(int _vkc_index = base; _vkc_index < size; _vkc_index++) { \
 			if(data[_vkc_index]) { \
@@ -313,12 +313,12 @@ typedef struct VKPoolRecycleNode_s
 		data = (T **)0; \
 	} \
 	if((recycle).list) { \
-		for(int _vkc_index = 0; _vkc_index < num; _vkc_index++) { \
+		for(int _vkc_index = 0; _vkc_index < (recycle).num; _vkc_index++) { \
 			VKFREE((recycle).list[_vkc_index].ref); \
 		} \
 	} \
 	VKSTACK_FREE(VKPoolRecycleNode_t, recycle); \
-	num = size = 0; \
+	_num = size = 0; \
 	next = base;
 
 #define VKPOOL2_FREE(T, pool) VKPOOL2_FREE2(T, (pool).list, (pool).size, (pool).num, (pool).base, (pool).next, (pool).recycle)
