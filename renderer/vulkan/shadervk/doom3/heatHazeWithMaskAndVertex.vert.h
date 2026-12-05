@@ -12,7 +12,6 @@ GLSL_SHADER const char VK_HEATHAZEWITHMASKANDVERTEX_VERT[] =
 "    mat4 u_modelViewProjectionMatrix;\n"
 "    mat4 u_modelViewMatrix;\n"
 "    mat4 u_projectionMatrix;\n"
-"\n"
 "    vec4 u_vertexParm0; // texture scrolling\n"
 "    vec4 u_vertexParm1; // magnitude of the distortion\n"
 "};\n"
@@ -64,7 +63,7 @@ GLSL_SHADER const char VK_HEATHAZEWITHMASKANDVERTEX_VERT[] =
 "    x = min( x, 0.02 );\n"
 "    vec4 deformMagnitude = u_vertexParm1;\n"
 "    var_TexCoord2 = vec4(x) * deformMagnitude;\n"
-"    var_Color = attr_Color / 255.0;\n"
+"    var_Color = attr_Color;\n"
 "    gl_Position = u_modelViewProjectionMatrix * attr_Vertex;\n"
 
 #else // 2004
@@ -97,7 +96,7 @@ GLSL_SHADER const char VK_HEATHAZEWITHMASKANDVERTEX_VERT[] =
 "\n"
 "    var_TexCoord2 = (R1) * (u_vertexParm1); // MUL  result.texcoord[2], R1, program.local[1];\n"
 "\n"
-"    var_Color = attr_Color / 255.0; // MOV  result.color, vertex.color;\n"
+"    var_Color = attr_Color; // MOV  result.color, vertex.color;\n"
 "\n"
 "    gl_Position = u_modelViewProjectionMatrix * attr_Vertex;\n"
 #endif
