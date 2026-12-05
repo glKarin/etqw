@@ -42,7 +42,7 @@
 }
 
 #define VKARRAY_ALLOC2(T, data, num) \
-	data = (T *)VKMALLOCT(sizeof(*(data)) * num, ARRAY_ALLOC##_##T);
+	data = (T *)VKMALLOC(sizeof(*(data)) * num, "ARRAY_ALLOC_" #T);
 
 #define VKARRAY_ALLOC(T, arr) VKARRAY_ALLOC2(T, (arr).list, (arr).size)
 
@@ -92,12 +92,12 @@
 		if(num == size) { \
 			T *_vkc_oldData = data; \
 			size += granularity; \
-			data = (T *)VKMALLOCT(sizeof(*data) * size, LIST_RESIZE##_##T); \
+			data = (T *)VKMALLOC(sizeof(*data) * size, "LIST_RESIZE_" #T); \
 			memcpy(data, _vkc_oldData, sizeof(*data) * num); \
 			VKFREE(_vkc_oldData); \
 		} \
 	} else { \
-		data = (T *)VKMALLOCT(sizeof(*data) * size, LIST_ALLOC##_##T); \
+		data = (T *)VKMALLOC(sizeof(*data) * size, "LIST_ALLOC_" #T); \
 		num = 0; \
 	}
 
@@ -121,6 +121,7 @@
 #define VKLIST_ALLOC(T, lst) VKLIST_ALLOC2(T, (lst).list, (lst).size, (lst).num, (lst).granularity)
 
 #define VKLIST_HANDLE_IS_VALID2(T, num, index) ((index) >= 0 && (index) < (num))
+#define VKLIST_HANDLE_IS_VALID(T, lst, index) VKLIST_HANDLE_IS_VALID2(T, (lst).num, index)
 
 #define VKLIST_FREESLOT2(T, data, num, index) \
 	if(data) { \
@@ -181,7 +182,7 @@ typedef struct VKPoolRecycleNode_s
 		if(num == size) { \
 			T *_vkc_oldData = data; \
 			size += granularity; \
-			data = (T *)VKMALLOCT(sizeof(*data) * size, LIST_RESIZE##_##T); \
+			data = (T *)VKMALLOC(sizeof(*data) * size, "FIFO_RESIZE_" #T); \
 			memcpy(data, _vkc_oldData, sizeof(*data) * num); \
 			VKFREE(_vkc_oldData); \
 		} \
@@ -194,7 +195,7 @@ typedef struct VKPoolRecycleNode_s
 			front = 0; \
 		} \
 	} else { \
-		data = (T *)VKMALLOCT(sizeof(*data) * size, LIST_ALLOC##_##T); \
+		data = (T *)VKMALLOC(sizeof(*data) * size, "FIFO_ALLOC_" #T); \
 		num = 0; \
 	}
 
@@ -212,13 +213,13 @@ typedef struct VKPoolRecycleNode_s
 #define VKFIFO_ALLOC(T, lst) VKFIFO_ALLOC2(T, (lst).list, (lst).size, (lst).num, (lst).granularity, (lst).front, (lst).end)
 
 #define VKFIFO_POP2(T, data, size, num, front, end) \
-	T *_vkc_recycle; \
+	T *_vkc_pop; \
 	if(data && num > 0 && front <= end && front >= 0) { \
 		num--; \
-		_vkc_recycle = &data[front]; \
+		_vkc_pop = &data[front]; \
 		front++; \
 	} else { \
-		_vkc_recycle = NULL; \
+		_vkc_pop = NULL; \
 	}
 
 #define VKFIFO_POP(T, lst) VKFIFO_POP2(T, (lst).list, (lst).size, (lst).num, (lst).front, (lst).end)
@@ -237,6 +238,33 @@ typedef struct VKPoolRecycleNode_s
 
 
 
+#define VKSTACK VKLIST
+#define VKSTACK_INIT VKLIST_INIT
+#define VKSTACK_FOREACH VKLIST_FOREACH
+#define VKSTACK_FINDINDEX2 VKLIST_FINDINDEX2
+#define VKSTACK_FINDINDEX VKLIST_FINDINDEX
+#define VKSTACK_FREESLOT2 VKLIST_FREESLOT2
+#define VKSTACK_FREESLOT VKLIST_FREESLOT
+#define VKSTACK_ALLOC2 VKLIST_ALLOC2
+#define VKSTACK_ALLOC VKLIST_ALLOC
+#define VKSTACK_PUSH VKSTACK_ALLOC
+#define VKSTACK_RESIZE2 VKLIST_RESIZE2
+#define VKSTACK_RESIZE VKLIST_RESIZE
+#define VKSTACK_FREE2 VKLIST_FREE2
+#define VKSTACK_FREE VKLIST_FREE
+#define VKSTACK_POP2(T, data, num) \
+	T *_vkc_pop; \
+	if(data && num > 0) { \
+		num--; \
+		_vkc_pop = &data[num]; \
+	} else { \
+		_vkc_pop = NULL; \
+	}
+
+#define VKSTACK_POP(T, lst) VKSTACK_POP2(T, (lst).list, (lst).num)
+
+
+
 #define VKPOOL2(T) struct { \
 	T **list; \
 	int size; \
@@ -244,7 +272,7 @@ typedef struct VKPoolRecycleNode_s
 	int granularity; \
 	int base; \
 	int next; \
-	VKFIFO(VKPoolRecycleNode_t) recycle; \
+	VKSTACK(VKPoolRecycleNode_t) recycle; \
 }
 
 #define VKPOOL2_INIT(T, pool, sizeVal, granularityVal, baseVal) \
@@ -255,19 +283,19 @@ typedef struct VKPoolRecycleNode_s
 	(pool).granularity = granularityVal; \
 	(pool).base = baseVal; \
 	(pool).next = baseVal; \
-	VKFIFO_INIT(VKPoolRecycleNode_t, (pool).recycle, sizeVal, granularityVal)
+	VKSTACK_INIT(VKPoolRecycleNode_t, (pool).recycle, sizeVal, granularityVal)
 
 #define VKPOOL2_RESIZE2(T, data, size, num, granularity) \
 	if(data) { \
 		T **_vkc_oldData = data; \
 		int _vkc_oldSize = size; \
 		size += granularity; \
-		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_RESIZE##_##T); \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_RESIZE_##T); \
 		memset(data, 0, sizeof(*data) * size); \
 		memcpy(data, _vkc_oldData, sizeof(*data) * _vkc_oldSize); \
 		VKFREE(_vkc_oldData); \
 	} else { \
-		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_ALLOC##_##T); \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_ALLOC_##T); \
 		memset(data, 0, sizeof(*data) * size); \
 		num = 0; \
 	}
@@ -275,6 +303,135 @@ typedef struct VKPoolRecycleNode_s
 #define VKPOOL2_RESIZE(T, pool) VKPOOL2_RESIZE2(T, (pool).list, (pool).size, (pool).num, (pool).granularity)
 
 #define VKPOOL2_FREE2(T, data, size, num, base, next, recycle) \
+	if(data) { \
+		for(int _vkc_index = base; _vkc_index < size; _vkc_index++) { \
+			if(data[_vkc_index]) { \
+				VKFREE(data[_vkc_index]); \
+			} \
+		} \
+		VKFREE(data); \
+		data = (T **)0; \
+	} \
+	if((recycle).list) { \
+		for(int _vkc_index = 0; _vkc_index < num; _vkc_index++) { \
+			VKFREE((recycle).list[_vkc_index].ref); \
+		} \
+	} \
+	VKSTACK_FREE(VKPoolRecycleNode_t, recycle); \
+	num = size = 0; \
+	next = base;
+
+#define VKPOOL2_FREE(T, pool) VKPOOL2_FREE2(T, (pool).list, (pool).size, (pool).num, (pool).base, (pool).next, (pool).recycle)
+
+#define VKPOOL2_ALLOC2(T, data, size, num, granularity, base, next, recycle) \
+	int _vkc_index; \
+	T *_vkc_value; \
+	VKSTACK_POP(VKPoolRecycleNode_t, recycle); \
+	if(_vkc_pop) { \
+		_vkc_index = _vkc_pop->slot; \
+		data[_vkc_index] = (T *)_vkc_pop->ref; \
+	} else { \
+		if(data) { \
+			for(_vkc_index = next; _vkc_index < size; _vkc_index++) { \
+				if(!data[_vkc_index]) { \
+					break; \
+				} \
+			} \
+		} else { \
+			VKPOOL2_RESIZE2(T, data, size, num, granularity) \
+			_vkc_index = next; \
+		} \
+		if(_vkc_index == size) { \
+			VKPOOL2_RESIZE2(T, data, size, num, granularity) \
+		} \
+		data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), POOL_NEW_SLOT_##T); \
+	} \
+	num++; \
+	_vkc_value = data[_vkc_index]; \
+	next = _vkc_index + 1; \
+	memset(_vkc_value, 0, sizeof(*_vkc_value));
+
+#define VKPOOL2_ALLOC(T, pool) VKPOOL2_ALLOC2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next, (pool).recycle)
+
+#define VKPOOL2_HANDLE_IS_VALID2(T, size, base, index) ((index) >= (base) && (index) < (size))
+
+#define VKPOOL2_FREESLOT2(T, data, num, size, base, next, recycle, index) \
+	if(data) { \
+		if(VKPOOL2_HANDLE_IS_VALID2(T, size, base, index)) { \
+			if(data[index]) { \
+				VKSTACK_PUSH(VKPoolRecycleNode_t, recycle); \
+				_vkc_value->slot = index; \
+				_vkc_value->ref = data[index]; \
+				data[index] = NULL; \
+				num--; \
+			} \
+		} \
+	}
+
+#define VKPOOL2_FREESLOT(T, pool, index) VKPOOL2_FREESLOT2(T, (pool).list, (pool).num, (pool).size, (pool).base, (pool).next, (pool).recycle, index)
+
+#define VKPOOL2_CHECK2(T, data, _size, _num, granularity, base, next, recycle, opt) \
+	if(data) { \
+		int numSkip = 0, numAlloc = 0, numEmpty = 0, numUsedEmpty = 0, minSlot = base, maxSlot = base; \
+		for(int _vkc_index = base; _vkc_index < _size; _vkc_index++) { \
+			if(data[_vkc_index]) { \
+				numAlloc++; \
+				if(_vkc_index > maxSlot) \
+					maxSlot = _vkc_index; \
+			} else { \
+				numEmpty++; \
+				if(minSlot == base) \
+					minSlot = _vkc_index; \
+				if(numAlloc < _num) \
+					numSkip++; \
+				if(numAlloc < _num) \
+					numUsedEmpty++; \
+			} \
+		} \
+		opt("Pool: num=%d, size=%d, base=%d, next=%d, allocated=%d, empty=%d, used empty=%d, min empty index=%d, max allocated index=%d, recycle=%d/%d\n", _num, _size - base, base, next, numAlloc, numEmpty, numUsedEmpty, minSlot, maxSlot, (recycle).num, (recycle).size); \
+	}
+
+#define VKPOOL2_CHECK(T, pool, opt) VKPOOL2_CHECK2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next, (pool).recycle, opt)
+
+
+#define VKPOOL3(T) struct { \
+	T **list; \
+	int size; \
+	int num; \
+	int granularity; \
+	int base; \
+	int next; \
+	VKFIFO(VKPoolRecycleNode_t) recycle; \
+}
+
+#define VKPOOL3_INIT(T, pool, sizeVal, granularityVal, baseVal) \
+	assert((sizeVal) > (baseVal)); \
+	(pool).list = NULL; \
+	(pool).num = 0; \
+	(pool).size = sizeVal; \
+	(pool).granularity = granularityVal; \
+	(pool).base = baseVal; \
+	(pool).next = baseVal; \
+	VKFIFO_INIT(VKPoolRecycleNode_t, (pool).recycle, sizeVal, granularityVal)
+
+#define VKPOOL3_RESIZE2(T, data, size, num, granularity) \
+	if(data) { \
+		T **_vkc_oldData = data; \
+		int _vkc_oldSize = size; \
+		size += granularity; \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_RESIZE_##T); \
+		memset(data, 0, sizeof(*data) * size); \
+		memcpy(data, _vkc_oldData, sizeof(*data) * _vkc_oldSize); \
+		VKFREE(_vkc_oldData); \
+	} else { \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_ALLOC_##T); \
+		memset(data, 0, sizeof(*data) * size); \
+		num = 0; \
+	}
+
+#define VKPOOL3_RESIZE(T, pool) VKPOOL3_RESIZE2(T, (pool).list, (pool).size, (pool).num, (pool).granularity)
+
+#define VKPOOL3_FREE2(T, data, size, num, base, next, recycle) \
 	if(data) { \
 		for(int _vkc_index = base; _vkc_index < size; _vkc_index++) { \
 			if(data[_vkc_index]) { \
@@ -293,15 +450,15 @@ typedef struct VKPoolRecycleNode_s
 	num = size = 0; \
 	next = base;
 
-#define VKPOOL2_FREE(T, pool) VKPOOL2_FREE2(T, (pool).list, (pool).size, (pool).num, (pool).base, (pool).next, (pool).recycle)
+#define VKPOOL3_FREE(T, pool) VKPOOL3_FREE2(T, (pool).list, (pool).size, (pool).num, (pool).base, (pool).next, (pool).recycle)
 
-#define VKPOOL2_ALLOC2(T, data, size, num, granularity, base, next, recycle) \
+#define VKPOOL3_ALLOC2(T, data, size, num, granularity, base, next, recycle) \
 	int _vkc_index; \
 	T *_vkc_value; \
 	VKFIFO_POP(VKPoolRecycleNode_t, recycle); \
-	if(_vkc_recycle) { \
-		_vkc_index = _vkc_recycle->slot; \
-		data[_vkc_index] = (T *)_vkc_recycle->ref; \
+	if(_vkc_pop) { \
+		_vkc_index = _vkc_pop->slot; \
+		data[_vkc_index] = (T *)_vkc_pop->ref; \
 	} else { \
 		if(data) { \
 			for(_vkc_index = next; _vkc_index < size; _vkc_index++) { \
@@ -310,26 +467,26 @@ typedef struct VKPoolRecycleNode_s
 				} \
 			} \
 		} else { \
-			VKPOOL2_RESIZE2(T, data, size, num, granularity) \
+			VKPOOL3_RESIZE2(T, data, size, num, granularity) \
 			_vkc_index = next; \
 		} \
 		if(_vkc_index == size) { \
-			VKPOOL2_RESIZE2(T, data, size, num, granularity) \
+			VKPOOL3_RESIZE2(T, data, size, num, granularity) \
 		} \
-		data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), POOL_NEW_SLOT##_##T); \
+		data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), POOL_NEW_SLOT_##T); \
 	} \
 	num++; \
 	_vkc_value = data[_vkc_index]; \
 	next = _vkc_index + 1; \
 	memset(_vkc_value, 0, sizeof(*_vkc_value));
 
-#define VKPOOL2_ALLOC(T, pool) VKPOOL2_ALLOC2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next, (pool).recycle)
+#define VKPOOL3_ALLOC(T, pool) VKPOOL3_ALLOC2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next, (pool).recycle)
 
-#define VKPOOL2_HANDLE_IS_VALID2(T, size, base, index) ((index) >= (base) && (index) < (size))
+#define VKPOOL3_HANDLE_IS_VALID2(T, size, base, index) ((index) >= (base) && (index) < (size))
 
-#define VKPOOL2_FREESLOT2(T, data, num, size, base, next, recycle, index) \
+#define VKPOOL3_FREESLOT2(T, data, num, size, base, next, recycle, index) \
 	if(data) { \
-		if(VKPOOL2_HANDLE_IS_VALID2(T, size, base, index)) { \
+		if(VKPOOL3_HANDLE_IS_VALID2(T, size, base, index)) { \
 			if(data[index]) { \
 				VKFIFO_ALLOC(VKPoolRecycleNode_t, recycle); \
 				_vkc_value->slot = index; \
@@ -340,7 +497,32 @@ typedef struct VKPoolRecycleNode_s
 		} \
 	}
 
-#define VKPOOL2_FREESLOT(T, pool, index) VKPOOL2_FREESLOT2(T, (pool).list, (pool).num, (pool).size, (pool).base, (pool).next, (pool).recycle, index)
+#define VKPOOL3_FREESLOT(T, pool, index) VKPOOL3_FREESLOT2(T, (pool).list, (pool).num, (pool).size, (pool).base, (pool).next, (pool).recycle, index)
+
+#define VKPOOL3_CHECK2(T, data, _size, _num, granularity, base, next, recycle, opt) \
+	if(data) { \
+		int numSkip = 0, numAlloc = 0, numEmpty = 0, numUsedEmpty = 0, minSlot = base, maxSlot = base; \
+		for(int _vkc_index = base; _vkc_index < _size; _vkc_index++) { \
+			if(data[_vkc_index]) { \
+				numAlloc++; \
+				if(_vkc_index > maxSlot) \
+					maxSlot = _vkc_index; \
+			} else { \
+				numEmpty++; \
+				if(minSlot == base) \
+					minSlot = _vkc_index; \
+				if(numAlloc < _num) \
+					numSkip++; \
+				if(numAlloc < _num) \
+					numUsedEmpty++; \
+			} \
+		} \
+		opt("Pool: num=%d, size=%d, base=%d, next=%d, allocated=%d, empty=%d, used empty=%d, min empty index=%d, max allocated index=%d, recycle=%d - %d, %d/%d\n", _num, _size - base, base, next, numAlloc, numEmpty, numUsedEmpty, minSlot, maxSlot, (recycle).front, (recycle).end, (recycle).num, (recycle).size); \
+	}
+
+#define VKPOOL3_CHECK(T, pool, opt) VKPOOL3_CHECK2(T, (pool).list, (pool).size, (pool).num, (pool).granularity, (pool).base, (pool).next, (pool).recycle, opt)
+
+
 
 
 // pool(element is heap pointer, allow VKFREE slots)
@@ -369,12 +551,12 @@ typedef struct VKPoolRecycleNode_s
 		T **_vkc_oldData = data; \
 		int _vkc_oldSize = size; \
 		size += granularity; \
-		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_RESIZE##_##T); \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_RESIZE_##T); \
 		memset(data, 0, sizeof(*data) * size); \
 		memcpy(data, _vkc_oldData, sizeof(*data) * _vkc_oldSize); \
 		VKFREE(_vkc_oldData); \
 	} else { \
-		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_ALLOC##_##T); \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, POOL_ALLOC_##T); \
 		memset(data, 0, sizeof(*data) * size); \
 		num = 0; \
 	}
@@ -412,7 +594,7 @@ typedef struct VKPoolRecycleNode_s
 		VKPOOL_RESIZE2(T, data, size, num, granularity) \
 	} \
 	num++; \
-	data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), POOL_NEW_SLOT##_##T); \
+	data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), POOL_NEW_SLOT_##T); \
 	memset(data[_vkc_index], 0, sizeof(*data[_vkc_index])); \
 	T *_vkc_value = data[_vkc_index]; \
 	next = _vkc_index + 1;
@@ -489,13 +671,13 @@ typedef struct VKPoolRecycleNode_s
 			T **old = data; \
 			int oldSize = size; \
 			size += granularity; \
-			data = (T **)VKMALLOCT(sizeof(*data) * size, PTRLIST_RESIZE##_##T); \
+			data = (T **)VKMALLOCT(sizeof(*data) * size, PTRLIST_RESIZE_##T); \
 			memset(data, 0, sizeof(*data) * size); \
 			memcpy(data, old, sizeof(*data) * oldSize); \
 			VKFREE(old); \
 		} \
 	} else { \
-		data = (T **)VKMALLOCT(sizeof(*data) * size, PTRLIST_ALLOC##_##T); \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, PTRLIST_ALLOC_##T); \
 		memset(data, 0, sizeof(*data) * size); \
 		num = 0; \
 	}
@@ -517,7 +699,7 @@ typedef struct VKPoolRecycleNode_s
 #define VKPTRLIST_ALLOC2(T, data, size, num, granularity) \
 	VKPTRLIST_RESIZE2(T, data, size, num, granularity) \
 	int _vkc_index = num++; \
-	data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), PTRLIST_NEW_ITEM##_##T); \
+	data[_vkc_index] = (T *)VKMALLOCT(sizeof(*data[_vkc_index]), PTRLIST_NEW_ITEM_##T); \
 	memset(data[_vkc_index], 0, sizeof(*data[_vkc_index])); \
 	T *_vkc_value = data[_vkc_index];
 
@@ -603,9 +785,9 @@ typedef struct VKPoolRecycleNode_s
 			I *_vkc_oldKeys = keys; \
 			int _vkc_oldSize = size; \
 			size += granularity; \
-			data = (T *)VKMALLOCT(sizeof(*data) * size, MAP_RESIZE_LIST##_##T##_##I); \
+			data = (T *)VKMALLOCT(sizeof(*data) * size, "MAP_RESIZE_LIST_" #T "_" #I); \
 			memset(data, 0, sizeof(*data) * size); \
-			keys = (I *)VKMALLOCT(sizeof(*keys) * size, MAP_RESIZE_KEY##_##T##_##I); \
+			keys = (I *)VKMALLOC(sizeof(*keys) * size, "MAP_RESIZE_KEY_" #T "_" #I); \
 			memset(keys, 0, sizeof(*keys) * size); \
 			memcpy(data, _vkc_oldData, sizeof(*data) * _vkc_oldSize); \
 			memcpy(keys, _vkc_oldKeys, sizeof(*keys) * _vkc_oldSize); \
@@ -613,9 +795,9 @@ typedef struct VKPoolRecycleNode_s
 			VKFREE(_vkc_oldKeys); \
 		} \
 	} else { \
-		data = (T *)VKMALLOCT(sizeof(*data) * size, MAP_ALLOC_LIST##_##T##_##I); \
+		data = (T *)VKMALLOCT(sizeof(*data) * size, "MAP_ALLOC_LIST_" #T "_" #I); \
 		memset(data, 0, sizeof(*data) * size); \
-		keys = (I *)VKMALLOCT(sizeof(*keys) * size, MAP_ALLOC_KEY##_##T##_##I); \
+		keys = (I *)VKMALLOC(sizeof(*keys) * size, "MAP_ALLOC_KEY_" #T "_" #I); \
 		memset(keys, 0, sizeof(*keys) * size); \
 		num = 0; \
 	}
@@ -696,9 +878,9 @@ typedef struct VKPoolRecycleNode_s
 			I *_vkc_oldKeys = keys; \
 			int _vkc_oldSize = size; \
 			size += granularity; \
-			data = (T **)VKMALLOCT(sizeof(*data) * size, PTRMAP_RESIZE_LIST##_##T##_##I); \
+			data = (T **)VKMALLOCT(sizeof(*data) * size, PTRMAP_RESIZE_LIST_##T##_##I); \
 			memset(data, 0, sizeof(*data) * size); \
-			keys = (I *)VKMALLOCT(sizeof(*keys) * size, PTRMAP_RESIZE_KEY##_##T##_##I); \
+			keys = (I *)VKMALLOCT(sizeof(*keys) * size, PTRMAP_RESIZE_KEY_##T##_##I); \
 			memset(keys, 0, sizeof(*keys) * size); \
 			memcpy(data, _vkc_oldData, sizeof(*data) * _vkc_oldSize); \
 			memcpy(keys, _vkc_oldKeys, sizeof(*keys) * _vkc_oldSize); \
@@ -706,9 +888,9 @@ typedef struct VKPoolRecycleNode_s
 			VKFREE(_vkc_oldKeys); \
 		} \
 	} else { \
-		data = (T **)VKMALLOCT(sizeof(*data) * size, PTRMAP_ALLOC_LIST##_##T##_##I); \
+		data = (T **)VKMALLOCT(sizeof(*data) * size, PTRMAP_ALLOC_LIST_##T##_##I); \
 		memset(data, 0, sizeof(*data) * size); \
-		keys = (I *)VKMALLOCT(sizeof(*keys) * size, PTRMAP_ALLOC_KEY##_##T##_##I); \
+		keys = (I *)VKMALLOCT(sizeof(*keys) * size, PTRMAP_ALLOC_KEY_##T##_##I); \
 		memset(keys, 0, sizeof(*keys) * size); \
 		num = 0; \
 	}
@@ -733,7 +915,7 @@ typedef struct VKPoolRecycleNode_s
 
 #define VKPTRMAP_ALLOC2(T, I, data, keys, size, num, granularity) \
 	VKPTRMAP_RESIZE2(T, I, data, keys, size, num, granularity) \
-	data[num] = (T *)VKMALLOCT(sizeof(*data[num]), PTRMAP_NEW_ITEM##_##T##_##I); \
+	data[num] = (T *)VKMALLOCT(sizeof(*data[num]), PTRMAP_NEW_ITEM_##T##_##I); \
 	memset(data[num], 0, sizeof(*data[num])); \
 	T *_vkc_value = data[num]; \
 	I *_vkc_key = &keys[num]; \
@@ -765,12 +947,12 @@ typedef struct VKPoolRecycleNode_s
 		if(num == size) { \
 			T *_vkc_oldData = data; \
 			size += granularity; \
-			data = (T *)VKMALLOCT(sizeof(*data) * size, QUEUE_RESIZE##_##T); \
+			data = (T *)VKMALLOCT(sizeof(*data) * size, QUEUE_RESIZE_##T); \
 			memcpy(data, _vkc_oldData, sizeof(*data) * num); \
 			VKFREE(_vkc_oldData); \
 		} \
 	} else { \
-		data = (T *)VKMALLOCT(sizeof(*data) * size, QUEUE_ALLOC##_##T); \
+		data = (T *)VKMALLOCT(sizeof(*data) * size, QUEUE_ALLOC_##T); \
 		num = 0; \
 		used = 0; \
 	}
