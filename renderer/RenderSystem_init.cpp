@@ -672,7 +672,7 @@ void R_InitOpenGL(void)
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		glConfig.maxTextureSize = vk_context.physicalDeviceProperties.limits.maxImageDimension2D;
+		glConfig.maxTextureSize = vk_context.physicalDevice.properties.limits.maxImageDimension2D;
 	}
 	else
 	{

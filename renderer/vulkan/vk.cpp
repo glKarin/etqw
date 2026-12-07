@@ -76,8 +76,6 @@
 
 //#define loadFramebuffers framebuffers
 
-#define currentSwapchainImage swapchain.framebuffers[vk_context.swapchain.imageIndex].image
-#define currentSwapchainDepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].depthStencilImage
 #define currentSwapchainMSAAImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaImage
 #define currentSwapchainMSAADepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaDepthStencilImage
 
@@ -136,13 +134,17 @@ static void VMA_CreatrAlloctor()
 {
     VmaAllocatorCreateInfo allocatorInfo;
 	VKZERO(allocatorInfo);
-    allocatorInfo.physicalDevice = vk_context.physicalDevice;
+    allocatorInfo.physicalDevice = vk_context.physicalDevice.physicalDevice;
     allocatorInfo.device = vk_context.device;
+#if VMA_NEW
+    allocatorInfo.instance = vk_context.instance.instance;
+    //allocatorInfo.vulkanApiVersion = vk_context.physicalDeviceProperties.apiVersion;
+#endif
 
     vmaCreateAllocator(&allocatorInfo, &vk_context.vmaAllocator);
 }
 
-static void VMA_DestroyAlloctor()
+static void VMA_DestroyAllocator()
 {
     vmaDestroyAllocator(vk_context.vmaAllocator);
 }
@@ -165,7 +167,7 @@ void VK_PreInit()
  * 枚举Vulkan实例的扩展
  * @return 扩展数量
  */
-int VK_QueryExtensions()
+static int VK_EnumerateInstanceExtensions()
 {
     uint32_t num;
     VkExtensionProperties *props;
@@ -174,15 +176,15 @@ int VK_QueryExtensions()
     HANDLE_VK_ERROR_EXIT(result, "vkEnumerateInstanceExtensionProperties");
     Sys_Printf("Enumerate Vulkan extensions: %d\n", num);
 
-    vk_context.numExtensions = (int)num;
+    vk_context.instance.numExtensions = (int)num;
     if(num > 0)
     {
         VKARRAY_ALLOC2(VkExtensionProperties, props, num);
         vkEnumerateInstanceExtensionProperties(NULL, &num, props);
-        VKARRAY_ALLOC2(char *, vk_context.extensions, vk_context.numExtensions);
+        VKARRAY_ALLOC2(char *, vk_context.instance.extensions, vk_context.instance.numExtensions);
         for (uint32_t i = 0; i < num; i++) {
             VkExtensionProperties *prop = props + i;
-            vk_context.extensions[i] = strdup(prop->extensionName);
+            vk_context.instance.extensions[i] = VKSTRDUP(prop->extensionName);
             Sys_Printf("%3u: %s(%x)\n", i + 1, prop->extensionName, prop->specVersion);
         }
         VKFREE(props);
@@ -192,27 +194,121 @@ int VK_QueryExtensions()
 }
 
 /**
+ * 枚举物理设备的验证层
+ * @param pd 物理设备
+ * @param ret 返回验证层名称列表
+ * @return 验证层数量
+ */
+static int VK_EnumeratePhysicalDeviceValidationLayers(VkPhysicalDevice pd, char ***ret)
+{
+    uint32_t num;
+    VkLayerProperties *supportValidationLayers;
+
+    VkResult result = vkEnumerateDeviceLayerProperties(pd, &num, NULL);
+    HANDLE_VK_ERROR_EXIT(result, "vkEnumerateDeviceLayerProperties");
+    Sys_Printf("Enumerate Vulkan device validation layers: %d\n", num);
+
+    if(num == 0)
+        return 0;
+
+    if(ret)
+    {
+        VKARRAY_ALLOC2(VkLayerProperties, supportValidationLayers, num);
+        vkEnumerateDeviceLayerProperties(pd, &num, supportValidationLayers);
+        VKARRAY_ALLOC2(char *, *ret, num);
+        for (uint32_t i = 0; i < num; i++) {
+            VkLayerProperties *layer = supportValidationLayers + i;
+            (*ret)[i] = VKSTRDUP(layer->layerName);
+            Sys_Printf("%3u: %s: %s\n", i + 1, layer->layerName, layer->description);
+        }
+        VKFREE(supportValidationLayers);
+    }
+
+    return (int)num;
+}
+
+/**
+ * 枚举物理设备的扩展
+ * @param pd 物理设备
+ * @param ret 返回扩展的名称列表
+ * @return 扩展数量
+ */
+static int VK_EnumeratePhysicalDeviceExtensions(VkPhysicalDevice pd, char ***ret)
+{
+    uint32_t num;
+    VkExtensionProperties *supportExtensions;
+
+    VkResult result = vkEnumerateDeviceExtensionProperties(pd, NULL, &num, NULL);
+    HANDLE_VK_ERROR_EXIT(result, "vkEnumerateDeviceExtensionProperties");
+    Sys_Printf("Enumerate Vulkan device extensions: %d\n", num);
+
+    if(num == 0)
+        return 0;
+
+    if(ret)
+    {
+        VKARRAY_ALLOC2(VkExtensionProperties, supportExtensions, num);
+        vkEnumerateDeviceExtensionProperties(pd, NULL, &num, supportExtensions);
+        VKARRAY_ALLOC2(char *, *ret, num);
+        for (uint32_t i = 0; i < num; i++) {
+            VkExtensionProperties *extension = supportExtensions + i;
+            (*ret)[i] = VKSTRDUP(extension->extensionName);
+            Sys_Printf("%3u: %s(%u)\n", i, extension->extensionName, extension->specVersion);
+        }
+        VKFREE(supportExtensions);
+    }
+
+    return (int)num;
+}
+
+/**
+ * 获取物理设备的队列族
+ * @param pd 物理设备
+ * @param ret 返回队列族索引数组
+ * @return 队列族数量
+ */
+static int VK_EnumeratePhysicalQueueFamilyProperties(VkPhysicalDevice pd, VkQueueFamilyProperties **ret)
+{
+	uint32_t num;
+	VkQueueFamilyProperties *queueFamilyProperties;
+
+	vkGetPhysicalDeviceQueueFamilyProperties(pd, &num, NULL);
+	Sys_Printf("Enumerate Vulkan physics device queue family: %d\n", num);
+
+	if(num == 0)
+		return 0;
+
+	VKARRAY_ALLOC2(VkQueueFamilyProperties, queueFamilyProperties, num);
+	vkGetPhysicalDeviceQueueFamilyProperties(pd, &num, queueFamilyProperties);
+	for (uint32_t i = 0; i < num; i++) {
+		VkQueueFamilyProperties *queueFamily = queueFamilyProperties + i;
+		Sys_Printf("%2u: queue count=%d, flags=%s\n", i + 1, queueFamily->queueCount, VK_BitToName_VkQueueFlagBits(queueFamily->queueFlags));
+	}
+
+	*ret = queueFamilyProperties;
+
+	return (int)num;
+}
+
+/**
  * 获取物理设备属性和特性
  * @param physicalDevice 物理设备
  */
-void VK_GetPhysicalDeviceInfo(VkPhysicalDevice physicalDevice)
+static void VK_GetPhysicalDeviceInfo(VKPhysicalDevice_t *physicalDevice)
 {
-    VkPhysicalDeviceProperties physicalDeviceProperties;
-    VkPhysicalDeviceFeatures physicalDeviceFeatures;
-
-    vkGetPhysicalDeviceProperties(physicalDevice, &physicalDeviceProperties);
-    vkGetPhysicalDeviceFeatures(physicalDevice, &physicalDeviceFeatures);
+    vkGetPhysicalDeviceProperties(physicalDevice->physicalDevice, &physicalDevice->properties);
+    vkGetPhysicalDeviceFeatures(physicalDevice->physicalDevice, &physicalDevice->features);
 
     Sys_Printf("Physics device properties: Api version=%d.%d.%d, Driver version=%x, Vendor ID=%x, Device ID=%x, Device type=%s, Device name=%s\n",
-            VK_VERSION_MAJOR(physicalDeviceProperties.apiVersion), VK_VERSION_MINOR(physicalDeviceProperties.apiVersion), VK_VERSION_PATCH(physicalDeviceProperties.apiVersion),
-            physicalDeviceProperties.driverVersion,
-            physicalDeviceProperties.vendorID,
-            physicalDeviceProperties.deviceID,
-            VK_EnumToName_VkPhysicalDeviceType(physicalDeviceProperties.deviceType),
-            physicalDeviceProperties.deviceName
+            VK_VERSION_MAJOR(physicalDevice->properties.apiVersion), VK_VERSION_MINOR(physicalDevice->properties.apiVersion), VK_VERSION_PATCH(physicalDevice->properties.apiVersion),
+            physicalDevice->properties.driverVersion,
+            physicalDevice->properties.vendorID,
+            physicalDevice->properties.deviceID,
+            VK_EnumToName_VkPhysicalDeviceType(physicalDevice->properties.deviceType),
+            physicalDevice->properties.deviceName
             );
 
-#define SUPPORT_BOOL(x, name) Sys_Printf(name "......%s\n", physicalDeviceFeatures.x ? "support" : "missing");
+#define SUPPORT_BOOL(x, name) Sys_Printf(name "......%s\n", physicalDevice->features.x ? "support" : "missing");
     Sys_Printf("Check features: \n");
     SUPPORT_BOOL(depthBounds, "Depth bounds");
     SUPPORT_BOOL(textureCompressionETC2, "ETC2 compression texture");
@@ -229,8 +325,8 @@ void VK_GetPhysicalDeviceInfo(VkPhysicalDevice physicalDevice)
     SUPPORT_BOOL(shaderFloat64, "64bit-float");
 #undef SUPPORT_BOOL
 
-#define SUPPORT_LIMIT(x, name, fmt) Sys_Printf(name " = " fmt "\n", physicalDeviceProperties.limits.x);
-#define SUPPORT_LIMIT_T(x, name, fmt, T) Sys_Printf(name " = " fmt "\n", (T)physicalDeviceProperties.limits.x);
+#define SUPPORT_LIMIT(x, name, fmt) Sys_Printf(name " = " fmt "\n", physicalDevice->properties.limits.x);
+#define SUPPORT_LIMIT_T(x, name, fmt, T) Sys_Printf(name " = " fmt "\n", (T)physicalDevice->properties.limits.x);
     Sys_Printf("\n");
     Sys_Printf("Check limits: \n");
     SUPPORT_LIMIT(maxImageDimension2D, "Maximum 2D image dimension", "%u");
@@ -250,44 +346,47 @@ void VK_GetPhysicalDeviceInfo(VkPhysicalDevice physicalDevice)
     SUPPORT_LIMIT_T(optimalBufferCopyRowPitchAlignment, "Optimal buffer copy row pitch alignment", "%llu", unsigned long long);
 #undef SUPPORT_LIMIT
 #undef SUPPORT_LIMIT_T
-    Sys_Printf("Maximum framebuffer size = %u x %u x %u\n", physicalDeviceProperties.limits.maxFramebufferWidth, physicalDeviceProperties.limits.maxFramebufferHeight, physicalDeviceProperties.limits.maxFramebufferLayers);
-    Sys_Printf("Point size range = %f - %f, granularity = %f\n", physicalDeviceProperties.limits.pointSizeRange[0], physicalDeviceProperties.limits.pointSizeRange[1], physicalDeviceProperties.limits.pointSizeGranularity);
-    Sys_Printf("Line width range = %f - %f, granularity = %f\n", physicalDeviceProperties.limits.lineWidthRange[0], physicalDeviceProperties.limits.lineWidthRange[1], physicalDeviceProperties.limits.lineWidthGranularity);
-    Sys_Printf("Color sample counts = %s\n", VK_BitToName_VkSampleCountFlagBits(physicalDeviceProperties.limits.framebufferColorSampleCounts));
-    Sys_Printf("Depth sample counts = %s\n", VK_BitToName_VkSampleCountFlagBits(physicalDeviceProperties.limits.framebufferDepthSampleCounts));
-    Sys_Printf("Stencil sample counts = %s\n", VK_BitToName_VkSampleCountFlagBits(physicalDeviceProperties.limits.framebufferStencilSampleCounts));
+    Sys_Printf("Maximum framebuffer size = %u x %u x %u\n", physicalDevice->properties.limits.maxFramebufferWidth, physicalDevice->properties.limits.maxFramebufferHeight, physicalDevice->properties.limits.maxFramebufferLayers);
+    Sys_Printf("Point size range = %f - %f, granularity = %f\n", physicalDevice->properties.limits.pointSizeRange[0], physicalDevice->properties.limits.pointSizeRange[1], physicalDevice->properties.limits.pointSizeGranularity);
+    Sys_Printf("Line width range = %f - %f, granularity = %f\n", physicalDevice->properties.limits.lineWidthRange[0], physicalDevice->properties.limits.lineWidthRange[1], physicalDevice->properties.limits.lineWidthGranularity);
+    Sys_Printf("Color sample counts = %s\n", VK_BitToName_VkSampleCountFlagBits(physicalDevice->properties.limits.framebufferColorSampleCounts));
+    Sys_Printf("Depth sample counts = %s\n", VK_BitToName_VkSampleCountFlagBits(physicalDevice->properties.limits.framebufferDepthSampleCounts));
+    Sys_Printf("Stencil sample counts = %s\n", VK_BitToName_VkSampleCountFlagBits(physicalDevice->properties.limits.framebufferStencilSampleCounts));
 
-    vk_context.physicalDeviceProperties = physicalDeviceProperties;
-    vk_context.physicalDeviceFeatures = physicalDeviceFeatures;
-
-    VkPhysicalDeviceMemoryProperties memProperties;
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
-    Sys_Printf("Check memory features: %u\n", memProperties.memoryTypeCount);
-    for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
-        Sys_Printf("%2u: %s, %llu, %s\n", i, VK_BitToName_VkMemoryPropertyFlagBits(memProperties.memoryTypes[i].propertyFlags), (unsigned long long)memProperties.memoryHeaps[memProperties.memoryTypes[i].heapIndex].size, VK_BitToName_VkMemoryHeapFlagBits(memProperties.memoryHeaps[memProperties.memoryTypes[i].heapIndex].flags));
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice->physicalDevice, &physicalDevice->memoryProperties);
+    Sys_Printf("Check memory features: %u\n", physicalDevice->memoryProperties.memoryTypeCount);
+    for (uint32_t i = 0; i < physicalDevice->memoryProperties.memoryTypeCount; i++) {
+        Sys_Printf("%2u: %s, %llu, %s\n", i, VK_BitToName_VkMemoryPropertyFlagBits(physicalDevice->memoryProperties.memoryTypes[i].propertyFlags), (unsigned long long)physicalDevice->memoryProperties.memoryHeaps[physicalDevice->memoryProperties.memoryTypes[i].heapIndex].size, VK_BitToName_VkMemoryHeapFlagBits(physicalDevice->memoryProperties.memoryHeaps[physicalDevice->memoryProperties.memoryTypes[i].heapIndex].flags));
     }
+
+	physicalDevice->numExtensions = VK_EnumeratePhysicalDeviceExtensions(physicalDevice->physicalDevice, &physicalDevice->extensions);
+	physicalDevice->numValidationLayers = VK_EnumeratePhysicalDeviceValidationLayers(physicalDevice->physicalDevice, &physicalDevice->validationLayers);
+	physicalDevice->numQueueFamilyProperties = VK_EnumeratePhysicalQueueFamilyProperties(physicalDevice->physicalDevice, &physicalDevice->queueFamilyProperties);
 }
 
 /**
  * 枚举Vulkan实例的物理设备
  * @return 物理设备数量
  */
-int VK_QueryPhysicalDevices()
+static int VK_EnumeratePhysicalDevices()
 {
     uint32_t num;
-    VkResult result = vkEnumeratePhysicalDevices(vk_context.instance, &num, NULL);
+    VkResult result = vkEnumeratePhysicalDevices(vk_context.instance.instance, &num, NULL);
     HANDLE_VK_ERROR_EXIT(result, "vkEnumeratePhysicalDevices");
     Sys_Printf("Enumerate Vulkan physical devices: %d\n", num);
 
     vk_context.numPhysicalDevices = (int)num;
     if(num > 0)
     {
-        VKARRAY_ALLOC2(VkPhysicalDevice, vk_context.physicalDevices, vk_context.numPhysicalDevices);
-        vkEnumeratePhysicalDevices(vk_context.instance, &num, vk_context.physicalDevices);
+        VKARRAY_ALLOC2(VKPhysicalDevice_t, vk_context.physicalDevices, vk_context.numPhysicalDevices);
+    	VkPhysicalDevice *pds = (VkPhysicalDevice *)malloc(sizeof(*pds) * num);
+        vkEnumeratePhysicalDevices(vk_context.instance.instance, &num, pds);
         for (uint32_t i = 0; i < num; i++) {
+        	vk_context.physicalDevices[i].physicalDevice = pds[i];
             Sys_Printf("%2u: %p\n", i + 1, vk_context.physicalDevices[i]);
-            VK_GetPhysicalDeviceInfo(vk_context.physicalDevices[i]);
+            VK_GetPhysicalDeviceInfo(&vk_context.physicalDevices[i]);
         }
+    	free(pds);
     }
 
     return (int)num;
@@ -297,7 +396,7 @@ int VK_QueryPhysicalDevices()
  * 枚举Vulkan实例的验证层
  * @return 验证层数量
  */
-int VK_QueryValidationLayers()
+static int VK_EnumerateInstanceValidationLayers()
 {
     uint32_t num;
     VkLayerProperties *supportValidationLayers;
@@ -306,86 +405,18 @@ int VK_QueryValidationLayers()
     HANDLE_VK_ERROR_EXIT(result, "vkEnumerateInstanceLayerProperties");
     Sys_Printf("Enumerate Vulkan validation layers: %d\n", num);
 
-    vk_context.numValidationLayers = (int)num;
+    vk_context.instance.numValidationLayers = (int)num;
     if(num > 0)
     {
         VKARRAY_ALLOC2(VkLayerProperties, supportValidationLayers, num);
         vkEnumerateInstanceLayerProperties(&num, supportValidationLayers);
-        VKARRAY_ALLOC2(char *, vk_context.validationLayers, vk_context.numValidationLayers);
+        VKARRAY_ALLOC2(char *, vk_context.instance.validationLayers, vk_context.instance.numValidationLayers);
         for (uint32_t i = 0; i < num; i++) {
             VkLayerProperties *layer = supportValidationLayers + i;
-            Sys_Printf("%3u: %s: %s\n", i + 1, layer->layerName, layer->description);
-            vk_context.validationLayers[i] = strdup(layer->layerName);
+            vk_context.instance.validationLayers[i] = VKSTRDUP(layer->layerName);
+            Sys_Printf("%3u: %s - %s\n", i + 1, layer->layerName, layer->description);
         }
         VKFREE(supportValidationLayers);
-    }
-
-    return (int)num;
-}
-
-/**
- * 枚举物理设备的验证层
- * @param pd 物理设备
- * @param ret 返回验证层名称列表
- * @return 验证层数量
- */
-int VK_QueryPhysicalDeviceValidationLayers(VkPhysicalDevice pd, char ***ret)
-{
-    uint32_t num;
-    VkLayerProperties *supportValidationLayers;
-
-    VkResult result = vkEnumerateDeviceLayerProperties(pd, &num, NULL);
-    HANDLE_VK_ERROR_EXIT(result, "vkEnumerateDeviceLayerProperties");
-    Sys_Printf("Enumerate Vulkan device validation layers: %d\n", num);
-
-    if(num == 0)
-        return 0;
-
-    if(ret)
-    {
-        VKARRAY_ALLOC2(VkLayerProperties, supportValidationLayers, num);
-        vkEnumerateDeviceLayerProperties(pd, &num, supportValidationLayers);
-        VKARRAY_ALLOC2(char *, *ret, num);
-        for (uint32_t i = 0; i < num; i++) {
-            VkLayerProperties *layer = supportValidationLayers + i;
-            (*ret)[i] = strdup(layer->layerName);
-            Sys_Printf("%3u: %s: %s\n", i + 1, layer->layerName, layer->description);
-        }
-        VKFREE(supportValidationLayers);
-    }
-
-    return (int)num;
-}
-
-/**
- * 枚举物理设备的扩展
- * @param pd 物理设备
- * @param ret 返回扩展的名称列表
- * @return 扩展数量
- */
-int VK_QueryPhysicalDeviceExtensions(VkPhysicalDevice pd, char ***ret)
-{
-    uint32_t num;
-    VkExtensionProperties *supportExtensions;
-
-    VkResult result = vkEnumerateDeviceExtensionProperties(pd, NULL, &num, NULL);
-    HANDLE_VK_ERROR_EXIT(result, "vkEnumerateDeviceExtensionProperties");
-    Sys_Printf("Enumerate Vulkan device extensions: %d\n", num);
-
-    if(num == 0)
-        return 0;
-
-    if(ret)
-    {
-        VKARRAY_ALLOC2(VkExtensionProperties, supportExtensions, num);
-        vkEnumerateDeviceExtensionProperties(pd, NULL, &num, supportExtensions);
-        VKARRAY_ALLOC2(char *, *ret, num);
-        for (uint32_t i = 0; i < num; i++) {
-            VkExtensionProperties *extension = supportExtensions + i;
-            (*ret)[i] = strdup(extension->extensionName);
-            Sys_Printf("%3u: %s(%u)\n", i, extension->extensionName, extension->specVersion);
-        }
-        VKFREE(supportExtensions);
     }
 
     return (int)num;
@@ -396,12 +427,12 @@ int VK_QueryPhysicalDeviceExtensions(VkPhysicalDevice pd, char ***ret)
  */
 bool VK_CheckValidationLayerSupported(const char *name)
 {
-    if (!vk_context.numValidationLayers)
+    if (!vk_context.instance.numValidationLayers)
         return false;
 
-    for (int i = 0; i < vk_context.numValidationLayers; i++)
+    for (int i = 0; i < vk_context.instance.numValidationLayers; i++)
     {
-        if (strcmp(vk_context.validationLayers[i], name) == 0)
+        if (strcmp(vk_context.instance.validationLayers[i], name) == 0)
             return true;
     }
     return false;
@@ -447,7 +478,7 @@ static int VK_EnableValidationLayers(char *total[], int length, const char ***re
 /**
  * 创建Vulkan实例
  */
-void VK_CreateInstance()
+static void VK_CreateInstance()
 {
     VkResult result;
     uint32_t apiVersion;
@@ -455,7 +486,7 @@ void VK_CreateInstance()
     result = vkEnumerateInstanceVersion(&apiVersion);
     HANDLE_VK_ERROR_EXIT(result, "vkEnumerateInstanceVersion");
 
-    Sys_Printf("Enumerate Vulkan version: %d.%d.%d\n", VK_VERSION_MAJOR(apiVersion), VK_VERSION_MINOR(apiVersion), VK_VERSION_PATCH(apiVersion));
+    Sys_Printf("Enumerate Vulkan instance version: %d.%d.%d\n", VK_VERSION_MAJOR(apiVersion), VK_VERSION_MINOR(apiVersion), VK_VERSION_PATCH(apiVersion));
 
     VkApplicationInfo applicationInfo;
     VKZERO(applicationInfo);
@@ -469,7 +500,7 @@ void VK_CreateInstance()
     const char **usedValidationLayers = NULL;
     int usedValidationLayerCount = 0;
     if (r_vkEnableValidationLayer.GetBool())
-        usedValidationLayerCount = VK_EnableValidationLayers(vk_context.validationLayers, vk_context.numValidationLayers, &usedValidationLayers);
+        usedValidationLayerCount = VK_EnableValidationLayers(vk_context.instance.validationLayers, vk_context.instance.numValidationLayers, &usedValidationLayers);
 
     VkInstanceCreateInfo instanceCreateInfo;
     VKZERO(instanceCreateInfo);
@@ -477,16 +508,17 @@ void VK_CreateInstance()
     instanceCreateInfo.pApplicationInfo = &applicationInfo; // 应用信息
     instanceCreateInfo.ppEnabledLayerNames = usedValidationLayers; // 启用的验证层数组
     instanceCreateInfo.enabledLayerCount = usedValidationLayerCount; // 启用的验证层数量
-    instanceCreateInfo.ppEnabledExtensionNames = vk_context.extensions; // 启用的扩展数据
-    instanceCreateInfo.enabledExtensionCount = vk_context.numExtensions; // 启用的扩展数量
+    instanceCreateInfo.ppEnabledExtensionNames = vk_context.instance.extensions; // 启用的扩展数据
+    instanceCreateInfo.enabledExtensionCount = vk_context.instance.numExtensions; // 启用的扩展数量
 
-    result = vkCreateInstance(&instanceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.instance);
+    result = vkCreateInstance(&instanceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.instance.instance);
     VKFREE(usedValidationLayers);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateInstance");
 
     //Sys_Printf("vkInstance: %p\n", vk_context.instance);
 
-	volkLoadInstance(vk_context.instance);
+	// new Volk
+	volkLoadInstance(vk_context.instance.instance);
 }
 
 void VK_SetInitWindowNativeID(void *window)
@@ -507,7 +539,7 @@ void VK_SetInitParm(const VKInitParm_t *parm)
  * 创建渲染图层
  * @param window 本地窗口对象
  */
-void VK_CreateSurface(void *window)
+static void VK_CreateSurface(void *window)
 {
     VkResult result;
 
@@ -518,7 +550,7 @@ void VK_CreateSurface(void *window)
     surfaceCreateInfo.hwnd = (WindowHandle_t)window;
     surfaceCreateInfo.hinstance = GetModuleHandle(NULL);
 
-    result = vkCreateWin32SurfaceKHR(vk_context.instance, &surfaceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.surface);
+    result = vkCreateWin32SurfaceKHR(vk_context.instance.instance, &surfaceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.surface);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateWin32SurfaceKHR");
 #else
     VkAndroidSurfaceCreateInfoKHR surfaceCreateInfo;
@@ -528,7 +560,7 @@ void VK_CreateSurface(void *window)
 	surfaceCreateInfo.flags = 0;
 	surfaceCreateInfo.window = (ANativeWindow *)window; // pointer of ANativeWindow
 	
-	result = vkCreateAndroidSurfaceKHR(vk_context.instance, &surfaceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.surface);
+	result = vkCreateAndroidSurfaceKHR(vk_context.instance.instance, &surfaceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.surface);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateAndroidSurfaceKHR");
 #endif
 }
@@ -539,23 +571,14 @@ void VK_CreateSurface(void *window)
  * @param ret 返回队列族索引数组
  * @return 队列族数量
  */
-int VK_QueryPhysicalDeviceQueueFamily(VkPhysicalDevice pd, uint32_t **ret)
+static int VK_SelectPhysicalQueueFamily(const VKPhysicalDevice_t *pd, uint32_t **ret)
 {
-    uint32_t num;
-    VkQueueFamilyProperties *queueFamilyProperties;
-
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &num, NULL);
-    Sys_Printf("Enumerate Vulkan physics device queue family: %d\n", num);
-
-    if(num == 0)
+    if(pd->numQueueFamilyProperties == 0)
         return 0;
 
-    VKARRAY_ALLOC2(VkQueueFamilyProperties, queueFamilyProperties, num);
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &num, queueFamilyProperties);
     int res = 0;
-    for (uint32_t i = 0; i < num; i++) {
-        VkQueueFamilyProperties *queueFamily = queueFamilyProperties + i;
-        Sys_Printf("%2u: queue count=%d, flags=%s\n", i + 1, queueFamily->queueCount, VK_BitToName_VkQueueFlagBits(queueFamily->queueFlags));
+    for (uint32_t i = 0; i < pd->numQueueFamilyProperties; i++) {
+        VkQueueFamilyProperties *queueFamily = pd->queueFamilyProperties + i;
         if(queueFamily->queueCount > 0 && queueFamily->queueFlags & VK_QUEUE_GRAPHICS_BIT)
         {
             res++;
@@ -563,17 +586,14 @@ int VK_QueryPhysicalDeviceQueueFamily(VkPhysicalDevice pd, uint32_t **ret)
     }
 
     if(!res)
-    {
-        VKFREE(queueFamilyProperties);
         return 0;
-    }
 
     if(ret)
     {
         VKARRAY_ALLOC2(uint32_t, *ret, res);
         uint32_t *ptr = *ret;
-        for (uint32_t i = 0; i < num; i++) {
-            VkQueueFamilyProperties *queueFamily = queueFamilyProperties + i;
+        for (uint32_t i = 0; i < pd->numQueueFamilyProperties; i++) {
+            VkQueueFamilyProperties *queueFamily = pd->queueFamilyProperties + i;
             if(queueFamily->queueCount > 0 && queueFamily->queueFlags & VK_QUEUE_GRAPHICS_BIT)
             {
                 *ptr = i;
@@ -581,7 +601,6 @@ int VK_QueryPhysicalDeviceQueueFamily(VkPhysicalDevice pd, uint32_t **ret)
             }
         }
     }
-    VKFREE(queueFamilyProperties);
 
     return res;
 }
@@ -591,29 +610,21 @@ int VK_QueryPhysicalDeviceQueueFamily(VkPhysicalDevice pd, uint32_t **ret)
  * @param pd 物理设备
  * @return 队列族索引
  */
-int VK_QueryPhysicalDeviceGraphicsQueueFamilyIndex(VkPhysicalDevice pd, int mask)
+static int VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(const VKPhysicalDevice_t *pd, int mask)
 {
-    uint32_t num;
-    VkQueueFamilyProperties *queueFamilyProperties;
-
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &num, NULL);
-    Sys_Printf("Enumerate Vulkan device queue family: %d\n", num);
-
-    if(num == 0)
+    if(pd->numQueueFamilyProperties == 0)
         return -1;
 
-    VKARRAY_ALLOC2(VkQueueFamilyProperties, queueFamilyProperties, num);
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &num, queueFamilyProperties);
     int res = -2;
-    for (uint32_t i = 0; i < num; i++) {
-        VkQueueFamilyProperties *queueFamily = queueFamilyProperties + i;
+    for (uint32_t i = 0; i < pd->numQueueFamilyProperties; i++) {
+        VkQueueFamilyProperties *queueFamily = pd->queueFamilyProperties + i;
         if(queueFamily->queueCount > 0 && (queueFamily->queueFlags & mask) == mask)
         {
             res = (int)i;
             break;
         }
     }
-    VKFREE(queueFamilyProperties);
+
     return res;
 }
 
@@ -622,7 +633,7 @@ int VK_QueryPhysicalDeviceGraphicsQueueFamilyIndex(VkPhysicalDevice pd, int mask
  * @param pd 物理设备
  * @return bool
  */
-int VK_CheckPhysicalDevice(VkPhysicalDevice pd, int index)
+static int VK_CheckPhysicalDevice(const VKPhysicalDevice_t *pd, int index)
 {
     int ret = PDS_BASE;
 
@@ -630,19 +641,14 @@ int VK_CheckPhysicalDevice(VkPhysicalDevice pd, int index)
             VK_KHR_SWAPCHAIN_EXTENSION_NAME,
     };
 
-	VkPhysicalDeviceProperties physicalDeviceProperties;
-	vkGetPhysicalDeviceProperties(pd, &physicalDeviceProperties);
-
-    char **deviceExtensions = NULL;
-    int num = VK_QueryPhysicalDeviceExtensions(pd, &deviceExtensions);
-    if(num > 0)
+    if(pd->numExtensions > 0)
 	{
 		const int count = COUNT_OF(requireExtensions);
 		bool hasExt = false;
-		for (int i = 0; i < num; i++) {
+		for (int i = 0; i < pd->numExtensions; i++) {
 			int res = 0;
 			for (int m = 0; m < count; m++) {
-				if(!strcmp(deviceExtensions[i], requireExtensions[m]))
+				if(!strcmp(pd->extensions[i], requireExtensions[m]))
 					res++;
 			}
 			if(res == count)
@@ -655,7 +661,7 @@ int VK_CheckPhysicalDevice(VkPhysicalDevice pd, int index)
 
 		if(hasExt)
 		{
-			num = VK_QueryPhysicalDeviceQueueFamily(pd, NULL);
+			int num = VK_SelectPhysicalQueueFamily(pd, NULL);
 			if(num > 0)
 			{
 				ret += PDS_GRAPHICS_QUEUE;
@@ -666,11 +672,9 @@ int VK_CheckPhysicalDevice(VkPhysicalDevice pd, int index)
 		else
 			ret = PDS_INVALID;
 
-		VKFREE(deviceExtensions);
-
 		if(ret >= 0)
 		{
-			switch(physicalDeviceProperties.deviceType)
+			switch(pd->properties.deviceType)
 			{
 				case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
 					ret += PDS_GPU_EXT;
@@ -691,11 +695,9 @@ int VK_CheckPhysicalDevice(VkPhysicalDevice pd, int index)
 			}
 
 			VkDeviceSize memorySize = 0;
-			VkPhysicalDeviceMemoryProperties memProperties;
-			vkGetPhysicalDeviceMemoryProperties(pd, &memProperties);
-			for (uint32_t i = 0; i < memProperties.memoryHeapCount; i++) {
-				if(memProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
-					memorySize += memProperties.memoryHeaps[i].size;
+			for (uint32_t i = 0; i < pd->memoryProperties.memoryHeapCount; i++) {
+				if(pd->memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+					memorySize += pd->memoryProperties.memoryHeaps[i].size;
 			}
 
 			ret += memorySize / (VkDeviceSize)(1024 * 1024) * PDS_MEMORY;
@@ -707,11 +709,11 @@ int VK_CheckPhysicalDevice(VkPhysicalDevice pd, int index)
         ret = PDS_INVALID;
     }
 
-	Sys_Printf("Physics device %d %s: %d\n", index, physicalDeviceProperties.deviceName, ret);
+	Sys_Printf("Physics device %d %s: %d\n", index, pd->properties.deviceName, ret);
     return ret;
 }
 
-static bool VK_IsSupportDynamicRendering(void)
+static bool VK_IsSupportDynamicRendering()
 {
 	VkPhysicalDeviceDynamicRenderingFeatures dynamicRenderingFeature;
 	VKZERO(dynamicRenderingFeature);
@@ -720,7 +722,7 @@ static bool VK_IsSupportDynamicRendering(void)
 	VKZERO(physicalDeviceFeatures2);
 	physicalDeviceFeatures2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 	physicalDeviceFeatures2.pNext = &dynamicRenderingFeature;
-	vkGetPhysicalDeviceFeatures2(vk_context.physicalDevice, &physicalDeviceFeatures2);
+	vkGetPhysicalDeviceFeatures2(vk_context.physicalDevice.physicalDevice, &physicalDeviceFeatures2);
     Sys_Printf("Dynamic renderering: %s\n", dynamicRenderingFeature.dynamicRendering ? "support" : "missing");
 	
 	return dynamicRenderingFeature.dynamicRendering;
@@ -733,9 +735,9 @@ static VkSampleCountFlagBits VK_GetSupportSampleCount(int count)
     if (count <= 1)
         return VK_SAMPLE_COUNT_1_BIT;
 
-    VkSampleCountFlags flags = vk_context.physicalDeviceProperties.limits.framebufferColorSampleCounts & vk_context.physicalDeviceProperties.limits.framebufferDepthSampleCounts;
+    VkSampleCountFlags flags = vk_context.physicalDevice.properties.limits.framebufferColorSampleCounts & vk_context.physicalDevice.properties.limits.framebufferDepthSampleCounts;
 #if 0
-    flags &= vk_context.physicalDeviceProperties.limits.framebufferStencilSampleCounts;
+    flags &= vk_context.physicalDevice.properties.limits.framebufferStencilSampleCounts;
 #endif
 
     VkSampleCountFlagBits res = VK_SAMPLE_COUNT_1_BIT;
@@ -755,12 +757,12 @@ static VkSampleCountFlagBits VK_GetSupportSampleCount(int count)
 /**
  * 选择物理设备
  */
-void VK_ChoosePhysicalDevice()
+static void VK_ChoosePhysicalDevice()
 {
 	int index = -1;
 	int score = -1;
     for (int i = 0; i < vk_context.numPhysicalDevices; i++) {
-        int ps = VK_CheckPhysicalDevice(vk_context.physicalDevices[i], i);
+        int ps = VK_CheckPhysicalDevice(&vk_context.physicalDevices[i], i);
 
 		if(ps < PDS_REQUIRED)
 			continue;
@@ -790,9 +792,6 @@ void VK_ChoosePhysicalDevice()
 
 	vk_context.physicalDevice = vk_context.physicalDevices[index];
 
-    vk_context.numPhysicalExtensions = VK_QueryPhysicalDeviceExtensions(vk_context.physicalDevice, &vk_context.physicalExtensions);
-    vk_context.numPhysicalValidationLayers = VK_QueryPhysicalDeviceValidationLayers(vk_context.physicalDevice, &vk_context.physicalValidationLayers);
-
     vk_context.multiSample = VK_GetSupportSampleCount(vk_initParms.sampleCount);
     vk_context.dynamicRendering = VK_IsSupportDynamicRendering();
 }
@@ -802,15 +801,15 @@ void VK_ChoosePhysicalDevice()
  * @param surfaceFormats 返回图层格式数组
  * @return 图层格式数量
  */
-int VK_QueryPhysicalDeviceSurfaceFormats(VkSurfaceFormatKHR **surfaceFormats)
+static int VK_QueryPhysicalDeviceSurfaceFormats(VkSurfaceFormatKHR **surfaceFormats)
 {
     uint32_t num;
-    VkResult result = vkGetPhysicalDeviceSurfaceFormatsKHR(vk_context.physicalDevice, vk_context.surface, &num, NULL);
+    VkResult result = vkGetPhysicalDeviceSurfaceFormatsKHR(vk_context.physicalDevice.physicalDevice, vk_context.surface, &num, NULL);
     HANDLE_VK_ERROR_EXIT(result, "vkGetPhysicalDeviceSurfaceFormatsKHR");
     if(num > 0 && surfaceFormats)
     {
         VKARRAY_ALLOC2(VkSurfaceFormatKHR, *surfaceFormats, num);
-        vkGetPhysicalDeviceSurfaceFormatsKHR(vk_context.physicalDevice, vk_context.surface, &num, *surfaceFormats);
+        vkGetPhysicalDeviceSurfaceFormatsKHR(vk_context.physicalDevice.physicalDevice, vk_context.surface, &num, *surfaceFormats);
     }
 
     return (int)num;
@@ -821,15 +820,15 @@ int VK_QueryPhysicalDeviceSurfaceFormats(VkSurfaceFormatKHR **surfaceFormats)
  * @param presentModes 返回程序模式数组
  * @return 程序模式数量
  */
-int VK_QueryPhysicalDevicePresentModes(VkPresentModeKHR **presentModes)
+static int VK_QueryPhysicalDevicePresentModes(VkPresentModeKHR **presentModes)
 {
     uint32_t num;
-    VkResult result = vkGetPhysicalDeviceSurfacePresentModesKHR(vk_context.physicalDevice, vk_context.surface, &num, NULL);
+    VkResult result = vkGetPhysicalDeviceSurfacePresentModesKHR(vk_context.physicalDevice.physicalDevice, vk_context.surface, &num, NULL);
     HANDLE_VK_ERROR_EXIT(result, "vkGetPhysicalDeviceSurfacePresentModesKHR");
     if(num > 0 && presentModes)
     {
         VKARRAY_ALLOC2(VkPresentModeKHR, *presentModes, num);
-        vkGetPhysicalDeviceSurfacePresentModesKHR(vk_context.physicalDevice, vk_context.surface, &num, *presentModes);
+        vkGetPhysicalDeviceSurfacePresentModesKHR(vk_context.physicalDevice.physicalDevice, vk_context.surface, &num, *presentModes);
     }
 
     return (int)num;
@@ -840,7 +839,7 @@ int VK_QueryPhysicalDevicePresentModes(VkPresentModeKHR **presentModes)
  * @param ret 返回图层格式
  * @return 是否选择
  */
-bool VK_ChooseSurfaceFormat(VkSurfaceFormatKHR *ret)
+static bool VK_ChooseSurfaceFormat(VkSurfaceFormatKHR *ret)
 {
     VkSurfaceFormatKHR *surfaceFormats = NULL;
     int numFormats = VK_QueryPhysicalDeviceSurfaceFormats(&surfaceFormats);
@@ -886,7 +885,7 @@ bool VK_ChooseSurfaceFormat(VkSurfaceFormatKHR *ret)
  * @param ret 返回呈现模式
  * @return 是否选择
  */
-bool VK_ChoosePresentMode(VkPresentModeKHR *ret)
+static bool VK_ChoosePresentMode(VkPresentModeKHR *ret)
 {
     VkPresentModeKHR *presentModes = NULL;
     int numModes = VK_QueryPhysicalDevicePresentModes(&presentModes);
@@ -982,7 +981,7 @@ static void VK_CreateSwapchainImageViews()
 /**
  * 获取交换链图像
  */
-void VK_GetSwapchainImages()
+static void VK_GetSwapchainImages()
 {
     // 获取交换链图像数量
     uint32_t numImages;
@@ -1067,7 +1066,7 @@ static void VK_CreateSwapchainMSAADepthStencilImages()
 /**
  * 创建交换链帧缓冲区
  */
-void VK_CreateSwapchainFramebuffers()
+static void VK_CreateSwapchainFramebuffers()
 {
 	VkResult result;
 
@@ -1122,12 +1121,12 @@ void VK_CreateSwapchainFramebuffers()
 /**
  * 创建交换链
  */
-void VK_CreateSwapchain()
+static void VK_CreateSwapchain()
 {
     VkSurfaceCapabilitiesKHR surfaceCapabilities;
-    VkResult result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vk_context.physicalDevice, vk_context.surface, &surfaceCapabilities);
+    VkResult result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vk_context.physicalDevice.physicalDevice, vk_context.surface, &surfaceCapabilities);
     HANDLE_VK_ERROR_EXIT(result, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
-	vk_context.surfaceCapabilities = surfaceCapabilities;
+	vk_context.physicalDevice.surfaceCapabilities = surfaceCapabilities;
 
     VkSurfaceFormatKHR targetFormat;
     if(!VK_ChooseSurfaceFormat(&targetFormat))
@@ -1200,12 +1199,12 @@ void VK_CreateSwapchain()
 /**
  * 创建逻辑设备
  */
-void VK_CreateDevice()
+static void VK_CreateDevice()
 {
     uint32_t *queueFamily = NULL;
     VkDeviceQueueCreateInfo *deviceQueueCreateInfos;
 
-    int num = VK_QueryPhysicalDeviceQueueFamily(vk_context.physicalDevice, &queueFamily);
+    int num = VK_SelectPhysicalQueueFamily(&vk_context.physicalDevice, &queueFamily);
     float queuePriorities = 1.0f;
 
     VKARRAY_ALLOC2(VkDeviceQueueCreateInfo, deviceQueueCreateInfos, num);
@@ -1222,40 +1221,43 @@ void VK_CreateDevice()
     const char **usedValidationLayers = NULL;
     int usedValidationLayerCount = 0;
     if (r_vkEnableValidationLayer.GetBool())
-        usedValidationLayerCount = VK_EnableValidationLayers(vk_context.physicalValidationLayers, vk_context.numPhysicalValidationLayers, &usedValidationLayers);
+        usedValidationLayerCount = VK_EnableValidationLayers(vk_context.physicalDevice.validationLayers, vk_context.physicalDevice.numValidationLayers, &usedValidationLayers);
 
     VkPhysicalDeviceFeatures enabledFeatures;
     VKZERO(enabledFeatures);
-    enabledFeatures.wideLines = vk_context.physicalDeviceFeatures.wideLines; // 允许修改 > 1.0的线宽度
-    enabledFeatures.samplerAnisotropy = vk_context.physicalDeviceFeatures.samplerAnisotropy;
-    enabledFeatures.textureCompressionETC2 = vk_context.physicalDeviceFeatures.textureCompressionETC2;
-    enabledFeatures.fillModeNonSolid = vk_context.physicalDeviceFeatures.fillModeNonSolid;
-    enabledFeatures.occlusionQueryPrecise = vk_context.physicalDeviceFeatures.occlusionQueryPrecise;
+    enabledFeatures.wideLines = vk_context.physicalDevice.features.wideLines; // 允许修改 > 1.0的线宽度
+    enabledFeatures.samplerAnisotropy = vk_context.physicalDevice.features.samplerAnisotropy;
+    enabledFeatures.textureCompressionETC2 = vk_context.physicalDevice.features.textureCompressionETC2;
+    enabledFeatures.fillModeNonSolid = vk_context.physicalDevice.features.fillModeNonSolid;
+    enabledFeatures.occlusionQueryPrecise = vk_context.physicalDevice.features.occlusionQueryPrecise;
 
+	void *next = NULL;
     VkPhysicalDeviceDynamicRenderingFeatures dynamicRenderingFeature;
     if (vk_context.dynamicRendering) {
         VKZERO(dynamicRenderingFeature);
         dynamicRenderingFeature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
         dynamicRenderingFeature.dynamicRendering = VK_TRUE;
+		dynamicRenderingFeature.pNext = next;
+		next = &dynamicRenderingFeature;
     }
 
     VkDeviceCreateInfo deviceCreateInfo;
     VKZERO(deviceCreateInfo);
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    deviceCreateInfo.enabledExtensionCount = vk_context.numPhysicalExtensions; // 逻辑设备启用的扩展数量
-    deviceCreateInfo.ppEnabledExtensionNames = vk_context.physicalExtensions; // 逻辑设备启用的扩展数组
+    deviceCreateInfo.enabledExtensionCount = vk_context.physicalDevice.numExtensions; // 逻辑设备启用的扩展数量
+    deviceCreateInfo.ppEnabledExtensionNames = vk_context.physicalDevice.extensions; // 逻辑设备启用的扩展数组
     deviceCreateInfo.enabledLayerCount = usedValidationLayerCount; // 逻辑设备启用的验证层数量
     deviceCreateInfo.ppEnabledLayerNames = usedValidationLayers; // 逻辑设备启用的验证层数组
     deviceCreateInfo.queueCreateInfoCount = num; // 逻辑设备启用的队列数量
     deviceCreateInfo.pQueueCreateInfos = deviceQueueCreateInfos; // 逻辑设备启用的队列数组
     deviceCreateInfo.pEnabledFeatures = &enabledFeatures; // 启用的支持
-    deviceCreateInfo.pNext = &dynamicRenderingFeature;
+    deviceCreateInfo.pNext = next;
 
-    VkResult result = vkCreateDevice(vk_context.physicalDevice, &deviceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.device);
+    VkResult result = vkCreateDevice(vk_context.physicalDevice.physicalDevice, &deviceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.device);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateDevice");
 
-    vk_context.graphicsQueue.familyIndex = VK_QueryPhysicalDeviceGraphicsQueueFamilyIndex(vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT);
-    int index = VK_QueryPhysicalDeviceGraphicsQueueFamilyIndex(vk_context.physicalDevice, VK_QUEUE_TRANSFER_BIT);
+    vk_context.graphicsQueue.familyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT);
+    int index = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_TRANSFER_BIT);
     if (index >= 0)
         vk_context.transferQueue.familyIndex = index;
     else
@@ -1270,6 +1272,8 @@ void VK_CreateDevice()
     VKFREE(deviceQueueCreateInfos);
     VKFREE(queueFamily);
     VKFREE(usedValidationLayers);
+
+	volkLoadDevice(vk_context.device);
 }
 
 /**
@@ -1367,19 +1371,20 @@ static void VK_CreateLoadRenderPass()
     // 颜色通道
     subpassDependencys[0].srcSubpass = VK_SUBPASS_EXTERNAL; // 当前从子通道外部进入
     subpassDependencys[0].dstSubpass = 0; // 进入子通道0
-    subpassDependencys[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-    subpassDependencys[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+    subpassDependencys[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    subpassDependencys[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     subpassDependencys[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     subpassDependencys[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+	subpassDependencys[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
     // 深度通道
     subpassDependencys[1].srcSubpass = 0; // 当前从子通道0进入
     subpassDependencys[1].dstSubpass = VK_SUBPASS_EXTERNAL; // 进入子通道外部
     subpassDependencys[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     subpassDependencys[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    subpassDependencys[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-    subpassDependencys[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    subpassDependencys[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    subpassDependencys[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	subpassDependencys[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
     VkRenderPassCreateInfo createInfo;
     VKZERO(createInfo);
@@ -1409,7 +1414,7 @@ VKRenderPass_t * VK_GetCurrentRenderPass()
 /**
  * 创建渲染通道
  */
-void VK_CreateRenderPass()
+static void VK_CreateRenderPass()
 {
 	VkRenderPass renderPass;
     VkAttachmentDescription attachments[3];
@@ -1429,7 +1434,7 @@ void VK_CreateRenderPass()
     // 深度+模版附件
     attachments[1].format = vk_context.swapchain.depthStencilFormat; // 深度图像格式
     attachments[1].samples = vk_context.multiSample; // 采样数
-    attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 深度附件加载时执行操作
+    attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; // 深度附件加载时执行操作 // TODO: must not use DONT_CAREA, it cause flush if shadow mapping enabled in Adreno GPU
     attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE; // 深度附件存储时的操作
     attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // 模版附件加载时执行操作
     attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE; // 模版附件存储时执行操作
@@ -1483,10 +1488,11 @@ void VK_CreateRenderPass()
     // 颜色通道
     subpassDependencys[0].srcSubpass = VK_SUBPASS_EXTERNAL; // 当前从子通道外部进入
     subpassDependencys[0].dstSubpass = 0; // 进入子通道0
-    subpassDependencys[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    subpassDependencys[0].srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
     subpassDependencys[0].srcAccessMask = 0;
     subpassDependencys[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     subpassDependencys[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	subpassDependencys[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
     // 深度通道
     subpassDependencys[1].srcSubpass = 0; // 当前从子通道0进入
@@ -1495,6 +1501,7 @@ void VK_CreateRenderPass()
     subpassDependencys[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     subpassDependencys[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     subpassDependencys[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	subpassDependencys[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
     VkRenderPassCreateInfo createInfo;
     VKZERO(createInfo);
@@ -1630,12 +1637,10 @@ static void VK_CreateSemaphores()
  * @param properties
  * @return
  */
-int VK_QueryPhysicalDeviceMemoryType(VkPhysicalDevice physicalDevice, uint32_t memoryTypeBits, uint32_t properties)
+static int VK_FindPhysicalDeviceMemoryType(const VKPhysicalDevice_t *physicalDevice, uint32_t memoryTypeBits, uint32_t properties)
 {
-    VkPhysicalDeviceMemoryProperties memProperties;
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
-    for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
-        if ((memoryTypeBits & (1 << i)) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties) {
+    for (uint32_t i = 0; i < physicalDevice->memoryProperties.memoryTypeCount; i++) {
+        if ((memoryTypeBits & (1 << i)) && (physicalDevice->memoryProperties.memoryTypes[i].propertyFlags & properties) == properties) {
             return (int)i;
         }
     }
@@ -1718,7 +1723,11 @@ void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool f
     memReq.usage = VMA_MEMORY_USAGE_UNKNOWN;
 	if(map)
 	{
+#if VMA_NEW
+		memReq.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+#else
 		memReq.flags = VMA_MEMORY_REQUIREMENT_OWN_MEMORY_BIT;
+#endif
 		if(flush)
 			memReq.usage = VMA_MEMORY_USAGE_CPU_ONLY;
 		else
@@ -1742,7 +1751,7 @@ void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool f
     VkMemoryRequirements memoryRequirements;
     vkGetBufferMemoryRequirements(vk_context.device, buffer, &memoryRequirements);
 
-    int memoryTypeIndex = VK_QueryPhysicalDeviceMemoryType(vk_context.physicalDevice, memoryRequirements.memoryTypeBits, requiredFlags);
+    int memoryTypeIndex = VK_FindPhysicalDeviceMemoryType(&vk_context.physicalDevice, memoryRequirements.memoryTypeBits, requiredFlags);
     VkMemoryAllocateInfo memoryAllocateInfo;
     VKZERO(memoryAllocateInfo);
     memoryAllocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -1803,6 +1812,9 @@ void VK_UnmapBuffer(VKBuffer_t *buffer)
 void VK_FlushBuffer(VKBuffer_t *buffer, int offset, int size)
 {
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
+#ifdef VMA_NEW
+	vmaFlushAllocation(vk_context.vmaAllocator, buffer->vmaAllocation, offset, size);
+#else
 	VmaMappedMemoryRange mappedMemoryRange;
 	VKZERO(mappedMemoryRange);
 
@@ -1812,6 +1824,7 @@ void VK_FlushBuffer(VKBuffer_t *buffer, int offset, int size)
 	mappedMemoryRange.allocation = buffer->vmaAllocation;
 
 	vmaFlushMappedMemoryRanges(vk_context.vmaAllocator, 1, &mappedMemoryRange);
+#endif
 #else
 	VkMappedMemoryRange mappedMemoryRange;
 	VKZERO(mappedMemoryRange);
@@ -1834,6 +1847,9 @@ void VK_FlushBuffer(VKBuffer_t *buffer, int offset, int size)
 void VK_InvalidateBuffer(VKBuffer_t *buffer, int offset, int size)
 {
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
+#ifdef VMA_NEW
+	vmaInvalidateAllocation(vk_context.vmaAllocator, buffer->vmaAllocation, offset, size);
+#else
     VmaMappedMemoryRange mappedMemoryRange;
     VKZERO(mappedMemoryRange);
 
@@ -1843,6 +1859,7 @@ void VK_InvalidateBuffer(VKBuffer_t *buffer, int offset, int size)
     mappedMemoryRange.allocation = buffer->vmaAllocation;
 
     vmaInvalidateMappedMemoryRanges(vk_context.vmaAllocator, 1, &mappedMemoryRange);
+#endif
 #else
     VkMappedMemoryRange mappedMemoryRange;
     VKZERO(mappedMemoryRange);
@@ -2040,7 +2057,6 @@ void VK_BlitColorImage(VKImage_t *dstImage, const VKImage_t *srcImage)
 
 /**
  * 复制缓冲区到纹理
- * @param image 纹理
  * @param buffer 缓冲区
  */
 void VK_CopyBufferToBuffer(const VKBuffer_t *dstBuffer, const VKBuffer_t *buffer, int dstOffset, int offset, int size, VkCommandBuffer cmd)
@@ -2080,7 +2096,7 @@ void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset
 	int layerCount = image->cubeMap ? 6 : 1;
 
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_HOST, cmd);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_HOST, cmd);
 
     if (!sizes || !offsets) // (mipLevels == 1)
     {
@@ -2133,8 +2149,10 @@ void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset
  * @param format 格式(VkFormat)
  * @param cubeMap 是否是立方体纹理
  * @param layers 纹理数组大小
- * @param mipmaps mipmap数量
+ * @param mipLevels mipmap数量
  * @param usageType 是否用于帧缓冲区附加/采样
+ * @param msaa 多采样数量
+ * @param initToLayout 设置本地布局
  */
 void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format, bool cubeMap, int layers, int mipLevels, int usageType, int msaa, bool initToLayout)
 {
@@ -2216,6 +2234,7 @@ void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format,
     VmaMemoryRequirements memReq;
 	VKZERO(memReq);
 	memReq.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+	memReq.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     memReq.usage = VMA_MEMORY_USAGE_GPU_ONLY;
 
     VmaAllocation allocation;
@@ -2231,7 +2250,7 @@ void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format,
     VkMemoryRequirements memoryRequirements;
     vkGetImageMemoryRequirements(vk_context.device, image, &memoryRequirements);
 
-    int memoryTypeIndex = VK_QueryPhysicalDeviceMemoryType(vk_context.physicalDevice, memoryRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    int memoryTypeIndex = VK_FindPhysicalDeviceMemoryType(&vk_context.physicalDevice, memoryRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     VkMemoryAllocateInfo memoryAllocateInfo;
     VKZERO(memoryAllocateInfo);
     memoryAllocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -2319,7 +2338,9 @@ void VK_WriteImageBuffer(VKImage_t *image, VKBuffer_t *buffer, int offset, int o
 /**
  * 创建采样器
  * @param sampler
- * @param linear 是否线性采样(包括mipmap层)
+ * @param minLinear 缩小是否线性采样
+ * @param magLinear 放大是否线性采样
+ * @param mipmapLinear mipmap层是否线性采样
  * @param repeatU S分量超限采样规则
  * @param repeatV T分量超限采样规则
  * @param repeatW U分量超限采样规则
@@ -2359,7 +2380,7 @@ void VK_CreateSampler(VkSampler *sampler, bool minLinear, bool magLinear, bool m
 /**
  * 重置当前帧的命令缓冲区
  */
-void VK_ResetCommandBuffer()
+static void VK_ResetCommandBuffer()
 {
     VkResult result;
 
@@ -2370,7 +2391,7 @@ void VK_ResetCommandBuffer()
 /**
  * 开始记录到当前帧的命令缓冲区
  */
-void VK_BeginCommandBuffer()
+static void VK_BeginCommandBuffer()
 {
     VkResult result;
 
@@ -2396,7 +2417,7 @@ void VK_BeginCommandBuffer()
 /**
  * 提交当前帧的命令
  */
-void VK_SubmitCommand()
+static void VK_SubmitCommand()
 {
     VkResult result;
 
@@ -2422,7 +2443,7 @@ void VK_SubmitCommand()
 /**
  * 结束记录当前帧的命令缓冲区
  */
-void VK_EndCommandBuffer()
+static void VK_EndCommandBuffer()
 {
     if (vk_context.inCommandRecording)
     {
@@ -2436,7 +2457,6 @@ void VK_EndCommandBuffer()
     else
     {
         common->Error("VK_EndCommandBuffer: Vulkan main command buffer is not beginning");
-        return;
     }
 }
 
@@ -2630,7 +2650,7 @@ void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_FOR_COPY, cmd);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_TOP, cmd);
 
     VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 0, cmd);
 
@@ -2672,9 +2692,17 @@ void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
 /**
  * 拷贝当前颜色帧缓冲区图像到缓冲区
  */
-void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, int x, int y, int width, int height, int offset, int cols, int rows, VkCommandBuffer cmd)
+void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, VKImage_t *sourceImage, int x, int y, int width, int height, int offset, int cols, int rows, VkCommandBuffer cmd)
 {
-    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, IFC_SRC_AFTER_PRESENT, cmd);
+	int flags = 0;
+	if (!sourceImage)
+	{
+		sourceImage = &vk_context.currentSwapchainImage;
+		flags = IFC_SRC_AT_BOTTOM;
+	}
+	VkImageLayout oldLayout = sourceImage->layout;
+
+    VK_ChangeImageLayout(sourceImage, oldLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, flags, cmd);
 
     VkBufferImageCopy bufferImageCopy;
     VKZERO(bufferImageCopy);
@@ -2698,9 +2726,9 @@ void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, int x, int y, int w
     bufferImageCopy.imageExtent.depth = 1;
     bufferImageCopy.imageSubresource = srcSubresource;
 
-    vkCmdCopyImageToBuffer(cmd, vk_context.currentSwapchainImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer->buffer, 1, &bufferImageCopy);
+    vkCmdCopyImageToBuffer(cmd, sourceImage->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer->buffer, 1, &bufferImageCopy);
 
-    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0, cmd);
+    VK_ChangeImageLayout(sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, oldLayout, 0, 0, cmd);
 }
 
 void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, bool flipY)
@@ -2708,7 +2736,7 @@ void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_FOR_COPY, cmd);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_TOP, cmd);
 
     VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 0, cmd);
 
@@ -2765,7 +2793,7 @@ static void VK_ResolveDepthStencilAttachmentImage(VKImage_t *image, int x, int y
 	if(vkCmdResolveImage2)
 	{
         assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-        VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY, cmd);
+        VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_SRC_AT_TOP, cmd);
 
         VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
 
@@ -2839,10 +2867,10 @@ void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY, cmd);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_SRC_AT_TOP, cmd);
 
     assert(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY_DEPTH, cmd);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, IFC_SRC_DEPTHSTENCIL_WRITE_ONLY, cmd);
 
     VkImageCopy imageCopy;
     VKZERO(imageCopy);
@@ -2891,7 +2919,7 @@ void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
     assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_DST_FOR_COPY, cmd);
+    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_SRC_AT_TOP, cmd);
 
     VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
 
@@ -2936,7 +2964,7 @@ void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
 }
 
 /**
- * 同步栅栏
+ * 同步并且重置栅栏
  * @param fence 栅栏
  */
 void VK_WaitFence(VkFence fence)
@@ -2951,7 +2979,7 @@ void VK_WaitFence(VkFence fence)
 }
 
 /**
- * 同步当前CPU帧
+ * 同步当前CPU帧栅栏
  */
 void VK_WaitFrameFence()
 {
@@ -2962,7 +2990,7 @@ void VK_WaitFrameFence()
  * 获取下一帧的交换链图像
  * @return 将要渲染的交换链图像索引
  */
-int VK_WaitSwapchainImage()
+static int VK_WaitSwapchainImage()
 {
     uint32_t imageIndex;
     VkResult result;
@@ -3056,26 +3084,26 @@ void VK_Present()
 /**
  * 转换交换链图像布局为附件
  */
-static void VK_ResetSwapchainImageLayout(void) {
+static void VK_ResetSwapchainImageLayout() {
     if (VKDYNAMIC_RENDERING_ENABLED) {
         assert(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        VK_ChangeImageLayout(&vk_context.currentSwapchainImage, vk_context.currentSwapchainImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+        VK_ChangeImageLayout(&vk_context.currentSwapchainImage, vk_context.currentSwapchainImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
         assert(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-        VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+        VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
         if (VKMSAA_ENABLED) {
             assert(vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAAImage, vk_context.currentSwapchainMSAAImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAAImage, vk_context.currentSwapchainMSAAImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
             assert(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
         }
     } else {
         vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // layout change by render pass
         if (VKMSAA_ENABLED) {
             assert(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+            VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
             vk_context.currentSwapchainMSAAImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             vk_context.currentSwapchainMSAADepthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -3086,10 +3114,20 @@ static void VK_ResetSwapchainImageLayout(void) {
 }
 
 /**
+ * 交换当前帧索引
+ * @return 当前帧索引(0 - NUM_INFLIGHT_FRAME-1)
+ */
+void VK_SwapBuffers()
+{
+    vk_context.frameIndex = (vk_context.frameIndex + 1) % NUM_INFLIGHT_FRAME;
+    //return vk_context.frameIndex;
+}
+
+/**
  * 开始渲染当前帧
  * @return 当前帧索引(0 - NUM_INFLIGHT_FRAME-1)
  */
-int VK_BeginFrame()
+void VK_BeginFrame()
 {
     // 记录进入渲染帧
 	vk_context.inRenderFrame = true;
@@ -3105,8 +3143,7 @@ int VK_BeginFrame()
     vk_context.renderPassStage = RSS_NONE;
     // 发送开始主渲染通道的命令
     //VK_BeginRenderPass();
-
-    return vk_context.frameIndex;
+    //return vk_context.frameIndex;
 }
 
 /**
@@ -3128,14 +3165,33 @@ void VK_EndFrame()
 	vk_context.inRenderFrame = false;
 }
 
-/**
- * 交换当前帧索引
- * @return 当前帧索引(0 - NUM_INFLIGHT_FRAME-1)
- */
-int VK_SwapBuffers()
+void VK_ResumeFrame()
 {
-    vk_context.frameIndex = (vk_context.frameIndex + 1) % NUM_INFLIGHT_FRAME;
-    return vk_context.frameIndex;
+	assert(vk_context.inRenderFrame);
+    // 重置并开始当前帧的命令缓冲区
+    VK_BeginCommandBuffer();
+}
+
+void VK_PauseFrame(bool sync)
+{
+	assert(vk_context.inRenderFrame);
+    // 结束当前使用的命令缓冲区
+    VK_EndCommandBuffer();
+	// 
+	if(sync)
+		VK_WaitFrameFence();
+}
+
+void VK_FinishFrame()
+{
+	assert(vk_context.inRenderFrame);
+	assert(!vk_context.inCommandRecording);
+    // 呈现
+    VK_Present();
+    // 切换下个帧
+    VK_SwapBuffers();
+    // 记录离开渲染帧
+	vk_context.inRenderFrame = false;
 }
 
 /**
@@ -3408,8 +3464,8 @@ void VK_DebugObjects()
 #define SET_DEBUG_VNAME(type, obj, ...) { snprintf(buffer, sizeof(buffer), __VA_ARGS__); VK_SetObjectName(VK_OBJECT_TYPE_##type, (uint64_t)vk_context.obj, buffer); }
     char buffer[256];
 
-    SET_DEBUG_NAME(INSTANCE, instance, "main::instance");
-    SET_DEBUG_NAME(PHYSICAL_DEVICE, physicalDevice, "main::physicalDevice");
+    SET_DEBUG_NAME(INSTANCE, instance.instance, "main::instance");
+    SET_DEBUG_NAME(PHYSICAL_DEVICE, physicalDevice.physicalDevice, "main::physicalDevice");
     SET_DEBUG_NAME(DEVICE, device, "main::device");
     SET_DEBUG_NAME(QUEUE, transferQueue.queue, "main::transferQueue");
     //SET_DEBUG_NAME(QUEUE, presentQueue.queue, "main::presentQueue");
@@ -3445,17 +3501,31 @@ void VK_DebugObjects()
 }
 
 /**
- * 检查是否支持扩展
+ * 检查物理设备是否支持扩展
  * @param name 扩展名
  */
-bool VK_IsExtensionSupported(const char *name)
+bool VK_IsDeviceExtensionSupported(const char *name)
 {
-    for (int i = 0; i < vk_context.numExtensions; i++)
+    for (int i = 0; i < vk_context.physicalDevice.numExtensions; i++)
     {
-        if (strcmp(name, vk_context.extensions[i]) == 0)
+        if (strcmp(name, vk_context.physicalDevice.extensions[i]) == 0)
             return true;
     }
     return false;
+}
+
+/**
+ * 检查实例是否支持扩展
+ * @param name 扩展名
+ */
+bool VK_IsInstanceExtensionSupported(const char *name)
+{
+	for (int i = 0; i < vk_context.instance.numExtensions; i++)
+	{
+		if (strcmp(name, vk_context.instance.extensions[i]) == 0)
+			return true;
+	}
+	return false;
 }
 
 void VK_EnableDynamicRendering(bool on) {
@@ -3466,7 +3536,7 @@ void VK_EnableDynamicRendering(bool on) {
 int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features)
 {
     VkFormatProperties prop;
-    vkGetPhysicalDeviceFormatProperties(vk_context.physicalDevice, format, &prop);
+    vkGetPhysicalDeviceFormatProperties(vk_context.physicalDevice.physicalDevice, format, &prop);
 
     char linearFeatures[256];
     char optimalFeatures[256];
@@ -4007,7 +4077,7 @@ void VK_ClearSwapchainColorImage(float r, float g, float b, float a)
 {
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
-    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_DST_BEFORE_RENDERPASS, cmd);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_TOP, cmd);
 
     VkImageSubresourceRange subresourceRange;
     VKZERO(subresourceRange);
@@ -4026,7 +4096,7 @@ void VK_ClearSwapchainColorImage(float r, float g, float b, float a)
 
 	vkCmdClearColorImage(cmd, vk_context.currentSwapchainImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &subresourceRange);
 
-    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_BEFORE_RENDERPASS, cmd);
+    VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_DST_AT_TOP, cmd);
 }
 
 /**
@@ -4134,7 +4204,7 @@ int VK_GetPipelineCacheData(void **data)
 	vkGetPipelineCacheData(vk_context.device, vk_context.pipelineCache, &size, ptr);
 	*data = ptr;
 
-	return size;
+	return (int)size;
 }
 
 /**
@@ -4333,6 +4403,35 @@ static void VK_DestroyDevice()
         vkDestroyDevice(vk_context.device, VKCONTEXT_ALLOCATOR);
         vk_context.device = VK_NULL_HANDLE;
     }
+}
+
+/**
+ * 销毁物理设备
+ */
+static void VK_DestroyPhysicalDevice(VKPhysicalDevice_t *pd)
+{
+	if (VK_NULL_HANDLE != pd->physicalDevice)
+	{
+		pd->physicalDevice = VK_NULL_HANDLE;
+
+		VKPTRARRAY_FREE2(char, pd->extensions, pd->numExtensions);
+		VKPTRARRAY_FREE2(char, pd->validationLayers, pd->numValidationLayers);
+		VKARRAY_FREE2(VkQueueFamilyProperties, pd->queueFamilyProperties, pd->numQueueFamilyProperties);
+	}
+}
+
+/**
+ * 销毁全部物理设备
+ */
+static void VK_DestroyPhysicalDevices()
+{
+	for (int i = 0; i < vk_context.numPhysicalDevices; i++)
+	{
+		VK_DestroyPhysicalDevice(&vk_context.physicalDevices[i]);
+	}
+	VKARRAY_FREE2(VKPhysicalDevice_t, vk_context.physicalDevices, vk_context.numPhysicalDevices);
+
+	VKZERO(vk_context.physicalDevice);
 }
 
 /**
@@ -4587,7 +4686,7 @@ static void VK_DestroySurface()
 {
     if (VK_NULL_HANDLE != vk_context.surface)
     {
-        vkDestroySurfaceKHR(vk_context.instance, vk_context.surface, VKCONTEXT_ALLOCATOR);
+        vkDestroySurfaceKHR(vk_context.instance.instance, vk_context.surface, VKCONTEXT_ALLOCATOR);
         vk_context.surface = VK_NULL_HANDLE;
     }
 }
@@ -4706,11 +4805,14 @@ static void VK_DestroySwapchain(bool keep)
  */
 static void VK_DestroyInstance()
 {
-    if (VK_NULL_HANDLE != vk_context.instance)
+    if (VK_NULL_HANDLE != vk_context.instance.instance)
     {
-        vkDestroyInstance(vk_context.instance, VKCONTEXT_ALLOCATOR);
-        vk_context.instance = VK_NULL_HANDLE;
+        vkDestroyInstance(vk_context.instance.instance, VKCONTEXT_ALLOCATOR);
+        vk_context.instance.instance = VK_NULL_HANDLE;
     }
+
+	VKPTRARRAY_FREE2(char, vk_context.instance.extensions, vk_context.instance.numExtensions);
+	VKPTRARRAY_FREE2(char, vk_context.instance.validationLayers, vk_context.instance.numValidationLayers);
 }
 
 void VK_FreeShaderObject(VkShaderModule shader)
@@ -4843,7 +4945,7 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 	switch(image->layout)
 	{
 		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: // 源布局是颜色附件
-	        if (flags & IFC_DST_BEFORE_RENDERPASS)
+	        if (flags & IFC_SRC_AT_TOP)
 	        {
 	            srcAccess = 0; // 无写入码
 	            srcStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
@@ -4856,7 +4958,7 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 			break;
 		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL: // 源布局是深度模版附件
 		case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL: // 源布局是深度附件
-	        if (flags & IFC_ATTACHMENT_WRITE_ONLY)
+	        if (flags & IFC_SRC_DEPTHSTENCIL_WRITE_ONLY)
 	        {
 	            srcAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; // 深度模版附件写入码
 	        }
@@ -4868,7 +4970,7 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 			break;
 		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: // 源布局是着色器只读
 		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL: // 源布局是深度模版着色器只读
-	        if (flags & IFC_DST_HOST)
+	        if (flags & IFC_SRC_AT_HOST)
 	        {
 	            srcAccess = 0; // 无写入码
 	            srcStages = VK_PIPELINE_STAGE_HOST_BIT; // 主机映射阶段
@@ -4888,7 +4990,7 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 			srcStages = VK_PIPELINE_STAGE_TRANSFER_BIT; // 数据传输阶段
 			break;
 		case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR: // 源布局是呈现源
-	        if (flags & IFC_SRC_AFTER_PRESENT)
+	        if (flags & IFC_SRC_AT_BOTTOM)
 	        {
 	            srcAccess = 0; // 无写入码
 	            srcStages = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT; // 管线结束阶段
@@ -4900,12 +5002,12 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 			}
 			break;
 		case VK_IMAGE_LAYOUT_UNDEFINED: // 源布局是未定义
-			if(flags & IFC_DST_FOR_COPY) // 如果是用于复制
+			if(flags & IFC_SRC_AT_TOP) // 如果是用于复制
 			{
 			    srcStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
 			    srcAccess = 0; // 无写入码
 			}
-	        else if(flags & IFC_DST_FOR_COPY_DEPTH) // 如果是用于复制源
+	        else if(flags & IFC_SRC_DEPTHSTENCIL_WRITE_ONLY) // 如果是用于复制源
 	        {
 	            srcAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; // 深度模版附件写入码
 			    srcStages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT; // 早期/后期片段测试阶段
@@ -4923,7 +5025,7 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 	switch(newLayout)
 	{
 		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: // 目标布局是颜色附件
-	        if (flags & IFC_SRC_BEFORE_RENDERPASS)
+	        if (flags & IFC_DST_AT_TOP)
 	        {
 	            dstAccess = 0; // 无读取码
 	            dstStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; // 管线开始阶段
@@ -5023,9 +5125,9 @@ char * VK_DebugContext(void)
     VKSTR_APPEND(str, "Pipelines: %d/%d\n", vk_context.pipelines.num, vk_context.pipelines.size);
 
 #define VKPOOL_CHECK_OPT(...) VKSTR_APPEND(str, __VA_ARGS__)
+    VKPOOL2_CHECK(VKQueryPool_t, vk_context.querys, VKPOOL_CHECK_OPT);
     VKPOOL2_CHECK(VKImage_t, vk_context.images, VKPOOL_CHECK_OPT);
     VKPOOL2_CHECK(VKBuffer_t, vk_context.buffers, VKPOOL_CHECK_OPT);
-    VKPOOL2_CHECK(VKQueryPool_t, vk_context.querys, VKPOOL_CHECK_OPT);
 
 	return str;
 }
@@ -5070,13 +5172,13 @@ void VK_Init()
     }
 
     // 获取所有支持的验证层
-    VK_QueryValidationLayers();
+    VK_EnumerateInstanceValidationLayers();
     // 获取所有支持的扩展
-    VK_QueryExtensions();
+    VK_EnumerateInstanceExtensions();
     // 创建Vulkan实例
     VK_CreateInstance();
     // 获取所有物理设备
-    VK_QueryPhysicalDevices();
+    VK_EnumeratePhysicalDevices();
     // 选择物理设备
     VK_ChoosePhysicalDevice();
     // 创建本地渲染图层
@@ -5158,19 +5260,14 @@ void VK_Destroy()
     VK_DestroySurface();
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
     // 销毁VMA内存分配器
-	VMA_DestroyAlloctor();
+	VMA_DestroyAllocator();
 #endif
     // 销毁逻辑设备
     VK_DestroyDevice();
+    // 销毁物理设备
+	VK_DestroyPhysicalDevices();
     // 销毁Vulkan实例
     VK_DestroyInstance();
-
-    // 全局环境内存释放
-    VKPTRARRAY_FREE2(char, vk_context.extensions, vk_context.numExtensions);
-    VKPTRARRAY_FREE2(char, vk_context.validationLayers, vk_context.numValidationLayers);
-    VKARRAY_FREE2(VkPhysicalDevice, vk_context.physicalDevices, vk_context.numPhysicalDevices);
-    VKPTRARRAY_FREE2(char, vk_context.physicalExtensions, vk_context.numPhysicalExtensions);
-    VKPTRARRAY_FREE2(char, vk_context.physicalValidationLayers, vk_context.numPhysicalValidationLayers);
 
     VKZERO(vk_context);
 

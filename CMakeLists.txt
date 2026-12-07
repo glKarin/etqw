@@ -225,7 +225,7 @@ if(VULKAN)
 	message(STATUS "Build Vulkan backend support")
 	include_directories(externlibs/include)
 	add_subdirectory(renderer/vulkan)
-	set(sys_libs ${sys_libs} "idtech4_vkglsl")
+	set(local_libs ${local_libs} ${VULKAN_DEP_LIBS})
 	add_definitions(-D_VULKAN)
 	if(WIN32)
 		add_definitions(-DVK_USE_PLATFORM_WIN32_KHR)
@@ -1019,7 +1019,7 @@ set(src_renderer
 if(VULKAN)
 	set(VK_LIST
 			externlibs/Volk/volk.c
-			externlibs/vma/vma.cpp
+			#externlibs/vma/vma.cpp
 			renderer/vulkan/vk.cpp
 			renderer/vulkan/vk_gl.cpp
 			renderer/vulkan/vk_enum.cpp

@@ -21,6 +21,9 @@
 #define IDVK_DESCRIPTOR_POOL_SIZE_UBO (IDVK_MAX_DESCRIPTOR_POOL_SETS * VKBINDING_UBO_NUM) // vertex shader + fragment shader
 #define IDVK_DESCRIPTOR_POOL_SIZE_SAMPLER (IDVK_MAX_DESCRIPTOR_POOL_SETS * VKBINDING_MAX_TRXTURE_UNITS) // max texture units in fragment shader
 
+#define currentSwapchainImage swapchain.framebuffers[vk_context.swapchain.imageIndex].image
+#define currentSwapchainDepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].depthStencilImage
+
 typedef struct VKInitParm_s
 {
     int windowWidth;
@@ -148,13 +151,11 @@ typedef enum VKImageAspect_e
 typedef enum VKImageFormatChange_e
 {
 	IFC_NONE = 0,
-	IFC_DST_FOR_COPY = 1, // 传输目标来自复制目标. 而不是缓冲区数据传输
-	IFC_SRC_AFTER_PRESENT = 1 << 1, // 传输源是已呈现颜色
-	IFC_DST_BEFORE_RENDERPASS = 1 << 2, // 传输目标在渲染通道开启前
-	IFC_SRC_BEFORE_RENDERPASS = 1 << 3, // 传输源在渲染通道开启前
-	IFC_ATTACHMENT_WRITE_ONLY = 1 << 4, // 附件只写
-	IFC_DST_HOST = 1 << 5, // 传输目标在主机映射
-	IFC_DST_FOR_COPY_DEPTH = 1 << 6, // 传输目标来自复制目标. 而不是缓冲区数据传输
+	IFC_SRC_AT_TOP = 1, // 传输目标来自复制目标. 而不是缓冲区数据传输
+	IFC_SRC_AT_BOTTOM = 1 << 1, // 传输源是已呈现颜色
+	IFC_SRC_AT_HOST = 1 << 2, // 传输目标在主机映射
+	IFC_DST_AT_TOP = 1 << 3, // 传输源在渲染通道开启前
+	IFC_SRC_DEPTHSTENCIL_WRITE_ONLY = 1 << 4, // 附件只写
 } VKImageFormatChange_t;
 
 /**
@@ -303,32 +304,52 @@ typedef struct VKQueryPool_s
 } VKQueryPool_t;
 
 /**
+ * Vulkan物理设备信息
+ */
+typedef struct VKInstance_s
+{
+    VkInstance instance; // Vulkan实例
+
+	char **extensions; // 实例支持的扩展
+	int numExtensions;
+	char **validationLayers; // 实例支持的验证层
+	int numValidationLayers;
+} VKInstance_t;
+
+/**
+ * Vulkan物理设备信息
+ */
+typedef struct VKPhysicalDevice_s
+{
+	VkPhysicalDevice physicalDevice; // 物理设备句柄
+	VkPhysicalDeviceProperties properties; // 物理设备属性
+	VkPhysicalDeviceFeatures features; // 物理设备特性
+	VkPhysicalDeviceMemoryProperties memoryProperties; // 物理设备内存属性
+	VkSurfaceCapabilitiesKHR surfaceCapabilities; // 图层能力
+
+	char **extensions; // 物理设备支持的扩展
+	int numExtensions;
+	char **validationLayers; // 物理设备支持的验证层
+	int numValidationLayers;
+	VkQueueFamilyProperties *queueFamilyProperties; // 物理设备队列族属性
+	int numQueueFamilyProperties;
+} VKPhysicalDevice_t;
+
+/**
  * Vulkan全局环境
  */
 typedef struct VKContext_s
 {
-    VkInstance instance; // Vulkan实例
+    VKInstance_t instance; // Vulkan实例
     VkSurfaceKHR surface; // 图层
-    VkPhysicalDevice physicalDevice; // 物理设备
+	VKPhysicalDevice_t physicalDevice; // 物理设备
     VkDevice device; // 逻辑设备
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
 	VmaAllocator vmaAllocator; // VMA内存分配器
 #endif
 
-	VkSurfaceCapabilitiesKHR surfaceCapabilities; // 图层能力
-	VkPhysicalDeviceProperties physicalDeviceProperties; // 物理设备属性
-	VkPhysicalDeviceFeatures physicalDeviceFeatures; // 物理设备特性
-
-    char **extensions; // 实例支持的扩展
-    int numExtensions;
-    char **validationLayers; // 实例支持的验证层
-	int numValidationLayers;
-	VkPhysicalDevice *physicalDevices; // 物理设备
+	VKPhysicalDevice_t *physicalDevices; // 物理设备
 	int numPhysicalDevices;
-	char **physicalExtensions; // 物理设备支持的扩展
-	int numPhysicalExtensions;
-	char **physicalValidationLayers; // 物理设备支持的验证层
-	int numPhysicalValidationLayers;
 
 	VkAllocationCallbacks *allocator; // 内存分配器(未使用, 为NULL)
 
@@ -389,9 +410,11 @@ void VK_SetInitWindowNativeID(void *window);
 void VK_SetInitParm(const VKInitParm_t *parm);
 
 // Frame
-int VK_BeginFrame();
+void VK_BeginFrame();
 void VK_EndFrame();
-int VK_SwapBuffers();
+void VK_ResumeFrame();
+void VK_PauseFrame(bool sync);
+void VK_FinishFrame();
 void VK_RecreateSwapchain();
 void VK_RecreateNewSwapchain();
 void VK_DestroySwapchainAndSurface();
@@ -409,6 +432,7 @@ int VK_GetPipelineCacheData(void **data);
 void VK_WaitFence(VkFence fence);
 void VK_WaitFrameFence();
 bool VK_IsExtensionSupported(const char *name);
+bool VK_IsInstanceExtensionSupported(const char *name);
 void VK_WaitFrameIdle();
 VKRenderPass_t * VK_GetCurrentRenderPass();
 int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features);
@@ -417,7 +441,7 @@ void VK_EnableDynamicRendering(bool on);
 // debug
 void VK_SetObjectName(int objType, uint64_t handle, const char* name);
 void VK_DebugObjects();
-char * VK_DebugContext(void);
+char * VK_DebugContext();
 
 // Allocate handler
 VKHandle_t VK_AllocPipeline(VKPipeline_t **pipeline);
@@ -478,7 +502,7 @@ void VK_WriteImageBuffer(VKImage_t *image, VKBuffer_t *buffer, int offset, int o
 void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset, int mipLevels, const int sizes[], const int offsets[], VkCommandBuffer cmd);
 void VK_ChooseImageView(VKImage_t *image, int mode);
 void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY);
-void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, int x, int y, int width, int height, int offset, int cols, int rows, VkCommandBuffer cmd);
+void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, VKImage_t *sourceImage, int x, int y, int width, int height, int offset, int cols, int rows, VkCommandBuffer cmd);
 void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int mask);
 void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, bool flipY);
 void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, int mask, bool flipY);

@@ -59,14 +59,14 @@ void R_VK_CheckPortableExtensions(void)
 	static char version_string[64];
 	static idStr extensions;
 
-	idStr::snPrintf(renderer_string, sizeof(renderer_string), "%s", vk_context.physicalDeviceProperties.deviceName);
-	idStr::snPrintf(vendor_string, sizeof(vendor_string), "0x%X", vk_context.physicalDeviceProperties.vendorID);
-	idStr::snPrintf(version_string, sizeof(version_string), "%d.%d.%d", VK_API_VERSION_MAJOR(vk_context.physicalDeviceProperties.apiVersion), VK_API_VERSION_MINOR(vk_context.physicalDeviceProperties.apiVersion), VK_API_VERSION_PATCH(vk_context.physicalDeviceProperties.apiVersion));
+	idStr::snPrintf(renderer_string, sizeof(renderer_string), "%s", vk_context.physicalDevice.properties.deviceName);
+	idStr::snPrintf(vendor_string, sizeof(vendor_string), "0x%X", vk_context.physicalDevice.properties.vendorID);
+	idStr::snPrintf(version_string, sizeof(version_string), "%d.%d.%d", VK_API_VERSION_MAJOR(vk_context.physicalDevice.properties.apiVersion), VK_API_VERSION_MINOR(vk_context.physicalDevice.properties.apiVersion), VK_API_VERSION_PATCH(vk_context.physicalDevice.properties.apiVersion));
 	extensions.Clear();
-	for (int i = 0; i < vk_context.numExtensions; i++)
+	for (int i = 0; i < vk_context.physicalDevice.numExtensions; i++)
 	{
-		extensions.Append(vk_context.extensions[i]);
-		if (i < vk_context.numExtensions - 1)
+		extensions.Append(vk_context.physicalDevice.extensions[i]);
+		if (i < vk_context.physicalDevice.numExtensions - 1)
 			extensions.Append(" ");
 	}
 
@@ -75,18 +75,18 @@ void R_VK_CheckPortableExtensions(void)
 	glConfig.version_string = version_string;
 	glConfig.extensions_string = extensions.c_str();
 	glConfig.shading_language_version_string = "GLSL 450";
-	glConfig.glVersion = vk_context.physicalDeviceProperties.apiVersion;
+	glConfig.glVersion = vk_context.physicalDevice.properties.apiVersion;
 
 	glConfig.multitextureAvailable = true;
-	glConfig.maxTextureUnits = vk_context.physicalDeviceProperties.limits.maxPerStageDescriptorSampledImages;
+	glConfig.maxTextureUnits = vk_context.physicalDevice.properties.limits.maxPerStageDescriptorSampledImages;
 	if (glConfig.maxTextureUnits > MAX_MULTITEXTURE_UNITS) {
 		glConfig.maxTextureUnits = MAX_MULTITEXTURE_UNITS;
 	}
 	if (glConfig.maxTextureUnits < 2) {
 		glConfig.multitextureAvailable = false;	// shouldn't ever happen
 	}
-	glConfig.maxTextureCoords = vk_context.physicalDeviceProperties.limits.maxImageDimension2D;
-	glConfig.maxTextureImageUnits = vk_context.physicalDeviceProperties.limits.maxPerStageDescriptorSampledImages;
+	glConfig.maxTextureCoords = vk_context.physicalDevice.properties.limits.maxImageDimension2D;
+	glConfig.maxTextureImageUnits = vk_context.physicalDevice.properties.limits.maxPerStageDescriptorSampledImages;
 
 	glConfig.textureEnvCombineAvailable = false;
 	glConfig.cubeMapAvailable = true;
@@ -94,9 +94,9 @@ void R_VK_CheckPortableExtensions(void)
 	glConfig.textureEnvAddAvailable = false;
 	glConfig.textureNonPowerOfTwoAvailable = true;
 
-	glConfig.textureCompressionAvailable = vk_context.physicalDeviceFeatures.textureCompressionBC;
-	glConfig.maxTextureAnisotropy = vk_context.physicalDeviceProperties.limits.maxSamplerAnisotropy;
-	glConfig.anisotropicAvailable = vk_context.physicalDeviceProperties.limits.maxSamplerAnisotropy > 1.0f;
+	glConfig.textureCompressionAvailable = vk_context.physicalDevice.features.textureCompressionBC;
+	glConfig.maxTextureAnisotropy = vk_context.physicalDevice.properties.limits.maxSamplerAnisotropy;
+	glConfig.anisotropicAvailable = vk_context.physicalDevice.properties.limits.maxSamplerAnisotropy > 1.0f;
 
 	glConfig.anisotropicAvailable = false; // VK:TODO
 	glConfig.textureLODBiasAvailable = true;
@@ -117,15 +117,15 @@ void R_VK_CheckPortableExtensions(void)
 
 	glConfig.GLSLAvailable = true;
 	glConfig.framebufferObjectAvailable = true;
-	glConfig.maxColorAttachments = vk_context.physicalDeviceProperties.limits.maxColorAttachments;
-	glConfig.maxRenderbufferSize = idMath::Min(vk_context.physicalDeviceProperties.limits.maxFramebufferWidth, vk_context.physicalDeviceProperties.limits.maxFramebufferHeight);
+	glConfig.maxColorAttachments = vk_context.physicalDevice.properties.limits.maxColorAttachments;
+	glConfig.maxRenderbufferSize = idMath::Min(vk_context.physicalDevice.properties.limits.maxFramebufferWidth, vk_context.physicalDevice.properties.limits.maxFramebufferHeight);
 
 	glConfig.depthTextureAvailable = true;
 	glConfig.depthTextureCubeMapAvailable = true;
 	glConfig.depth24Available = true;
 	glConfig.gl_FragDepthAvailable = true;
 
-	glConfig.debugOutput = VK_IsExtensionSupported(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+	glConfig.debugOutput = VK_IsInstanceExtensionSupported(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 	glConfig.syncAvailable = true;
 
 	glConfig.isVulkan = true;

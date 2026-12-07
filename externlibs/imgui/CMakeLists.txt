@@ -29,4 +29,5 @@ endif()
 
 ADD_LIBRARY(idtech4_imgui STATIC ${src_imgui})
 target_include_directories(idtech4_imgui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../)
+target_include_directories(idtech4_imgui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include)
 target_include_directories(idtech4_imgui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../Volk)

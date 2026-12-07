@@ -195,8 +195,8 @@ static void RB_GLSL_GenShaderBinaryHeader(glslShaderBinaryHeader_t *header, cons
 #ifdef _VULKAN
     if (USING_VULKAN)
     {
-        header->gl_vendor = vk_context.physicalDeviceProperties.vendorID;
-        header->gl_version = vk_context.physicalDeviceProperties.apiVersion;
+        header->gl_vendor = vk_context.physicalDevice.properties.vendorID;
+        header->gl_version = vk_context.physicalDevice.properties.apiVersion;
         GLSL_BIN_DIGESTS_CSTR(header->gl_renderer, glConfig.renderer_string);
         GLSL_BIN_DIGESTS_CSTR(header->gl_shading_language_version, glConfig.shading_language_version_string);
     }
@@ -443,14 +443,14 @@ static bool RB_GLSL_CheckShaderBinaryHeader(const glslShaderBinaryHeader_t *head
 #ifdef _VULKAN
     if (USING_VULKAN)
     {
-        if(header->gl_vendor != vk_context.physicalDeviceProperties.vendorID)
+        if(header->gl_vendor != vk_context.physicalDevice.properties.vendorID)
         {
-            common->Printf("    GLSL shader binary header vulkan vendor not match: %u != %u\n", header->gl_vendor, vk_context.physicalDeviceProperties.vendorID);
+            common->Printf("    GLSL shader binary header vulkan vendor not match: %u != %u\n", header->gl_vendor, vk_context.physicalDevice.properties.vendorID);
             return false;
         }
-        if(header->gl_version != vk_context.physicalDeviceProperties.apiVersion)
+        if(header->gl_version != vk_context.physicalDevice.properties.apiVersion)
         {
-            common->Printf("    GLSL shader binary header vulkan version not match: %u != %u\n", header->gl_version, vk_context.physicalDeviceProperties.apiVersion);
+            common->Printf("    GLSL shader binary header vulkan version not match: %u != %u\n", header->gl_version, vk_context.physicalDevice.properties.apiVersion);
             return false;
         }
         if(!GLSL_BIN_DIGESTS_CMP(header->gl_renderer, glConfig.renderer_string))

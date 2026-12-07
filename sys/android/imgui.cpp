@@ -18,9 +18,10 @@ static void VKimp_ImGui_Init(void)
     // Setup Platform/Renderer backends
     ImGui_ImplAndroid_SetGeometry(screen_width, screen_height);
 
-    ImGui_ImplVulkan_InitInfo init_info = {};
-    init_info.Instance = vk_context.instance;
-    init_info.PhysicalDevice = vk_context.physicalDevice;
+    ImGui_ImplVulkan_InitInfo init_info;
+    memset(&init_info, 0, sizeof(init_info));
+    init_info.Instance = vk_context.instance.instance;
+    init_info.PhysicalDevice = vk_context.physicalDevice.physicalDevice;
     init_info.Device = vk_context.device;
     init_info.QueueFamily = vk_context.graphicsQueue.familyIndex;
     init_info.Queue = vk_context.graphicsQueue.queue;
