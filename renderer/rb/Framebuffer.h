@@ -106,6 +106,8 @@ public:
 	void					BindDirectly_VK();
 	void					UnbindDirectly_VK();
 
+	void					AddColorBuffer_VK( int format, int index );
+	void					AddDepthStencilBuffer_VK( int format );
 	void					AttachImage2D_VK( int target, const idImage* image, int index = 0 );
 	void					AttachImageDepth_VK( const idImage* image );
 	void					AttachImageDepthStencil_VK( const idImage* image );
@@ -147,6 +149,8 @@ public:
 	int						height;
 #ifdef _VULKAN
 	VKRenderFramebuffer_t	vk_framebuffer;
+	VKImage_t				*vk_colorBuffers[16];
+	VKImage_t				*vk_depthBuffer;
 #endif
 	
 	friend class Framebuffer;

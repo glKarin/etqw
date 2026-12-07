@@ -408,7 +408,7 @@ static void R_VK_GenImageSamplerKey(VKSamplerKey_t *key, textureFilter_t linear,
 	*key = R_VK_GenSamplerKey(filters.minLinear, filters.magLinear, filters.mipmapLinear, repeats.repeatS, repeats.repeatT, repeats.repeatU, depthCmp, filters.usingMipmap ? lod : 0.0f);
 }
 
-static VkSampler R_VK_GetSampler(textureFilter_t linear, textureRepeat_t repeat, bool depthCmp, float lod)
+VkSampler R_VK_GetSampler(textureFilter_t linear, textureRepeat_t repeat, bool depthCmp, float lod)
 {
 	VKImageFilter_t filters;
 	VKImageRepeat_t repeats;
@@ -1297,7 +1297,7 @@ void idImage::CopyDepthbuffer_VK(int x, int y, int imageWidth, int imageHeight)
 	// if the size isn't a power of 2, the image must be increased in size
 	int	potWidth, potHeight;
 
-	GLenum depthComponent = vk_context.swapchain.framebuffers[vk_context.swapchain.imageIndex].depthStencilImage.format;
+	GLenum depthComponent = vk_context.swapchain.depthStencilFormat;
 
 	potWidth = MakePowerOfTwo(imageWidth);
 	potHeight = MakePowerOfTwo(imageHeight);
@@ -1370,7 +1370,7 @@ void idImage::CopyStencilbuffer_VK(int x, int y, int imageWidth, int imageHeight
 	// if the size isn't a power of 2, the image must be increased in size
 	int	potWidth, potHeight;
 
-	int stencilComponent = vk_context.swapchain.framebuffers[vk_context.swapchain.imageIndex].depthStencilImage.format;
+	int stencilComponent = vk_context.swapchain.depthStencilFormat;
 
 	potWidth = MakePowerOfTwo(imageWidth);
 	potHeight = MakePowerOfTwo(imageHeight);

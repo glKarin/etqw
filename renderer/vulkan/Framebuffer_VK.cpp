@@ -19,6 +19,41 @@ void idFramebuffer::UnbindDirectly_VK()
 {
 }
 
+void idFramebuffer::AddColorBuffer_VK( int format, int index )
+{
+	bool notCreatedYet = colorBuffers[index] == 0;
+	if( notCreatedYet )
+	{
+		VkFormat vkFormat = R_VK_GLColorFormat(format);
+		colorBuffers[index] = VK_AllocImage(&vk_colorBuffers[index]);
+
+		int scaled_width = MakePowerOfTwo(width);
+		int scaled_height = MakePowerOfTwo(height);
+		VK_CreateImage(vk_colorBuffers[index], scaled_width, scaled_height, vkFormat, false, 1, 1, IU_SAMPLER | IU_ATTACHMENT, 0, false);
+		vk_colorBuffers[index]->sampler = R_VK_AllocSampler(true, true, false, true, true, true, false, 0);
+	}
+
+	vk_framebuffer.colorImage = vk_colorBuffers[index];
+}
+
+void idFramebuffer::AddDepthStencilBuffer_VK( int format )
+{
+	bool notCreatedYet = depthBuffer == 0;
+	if( notCreatedYet )
+	{
+		VkFormat vkFormat = R_VK_GLDepthStencilFormat(format);
+		depthBuffer = VK_AllocImage(&vk_depthBuffer);
+
+		int scaled_width = MakePowerOfTwo(width);
+		int scaled_height = MakePowerOfTwo(height);
+		VK_CreateImage(vk_depthBuffer, scaled_width, scaled_height, vkFormat, false, 1, 1, IU_SAMPLER | IU_ATTACHMENT, 0, false);
+		vk_depthBuffer->sampler = R_VK_AllocSampler(true, true, false, true, true, true, false, 0);
+	}
+
+	vk_framebuffer.depthStencilImage = vk_depthBuffer;
+	vk_framebuffer.layer = 0;
+}
+
 void idFramebuffer::AttachImage2D_VK( int target, const idImage* image, int index )
 {
 }
@@ -29,6 +64,8 @@ void idFramebuffer::AttachImageDepth_VK( const idImage* image )
 
 void idFramebuffer::AttachImageDepthStencil_VK( const idImage* image )
 {
+	vk_framebuffer.depthStencilImage = image->vk_image;
+	vk_framebuffer.layer = 0;
 }
 
 void idFramebuffer::AttachImageDepthLayer_VK( const idImage* image, int layer )
@@ -291,12 +328,18 @@ void idFramebuffer::BeginRendering_VK()
 {
 	//if (vk_context.inRenderFrame && vk_context.inCommandRecording)
     {
-		R_VK_EndMainRenderPass();
+    	R_VK_EndMainRenderPass();
+
+    	if(vk_framebuffer.colorImage)
+    	{
+    		assert(vk_framebuffer.colorImage->layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_framebuffer.colorImage->layout == vk_framebuffer.colorImage->samplerLayout || vk_framebuffer.colorImage->layout == vk_framebuffer.colorImage->attachmentLayout);
+    		VK_ChangeImageLayout(vk_framebuffer.colorImage, vk_framebuffer.colorImage->layout, vk_framebuffer.colorImage->attachmentLayout, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
+    	}
 
     	if(vk_framebuffer.depthStencilImage)
     	{
     		assert(vk_framebuffer.depthStencilImage->layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->samplerLayout || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->attachmentLayout);
-    		VK_ChangeImageLayout(vk_framebuffer.depthStencilImage, vk_framebuffer.depthStencilImage->layout, vk_framebuffer.depthStencilImage->attachmentLayout, 0, IFC_DST_FOR_COPY, vk_context.currentFrameCommandBuffer);
+    		VK_ChangeImageLayout(vk_framebuffer.depthStencilImage, vk_framebuffer.depthStencilImage->layout, vk_framebuffer.depthStencilImage->attachmentLayout, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
     	}
     }
 }
@@ -307,10 +350,15 @@ void idFramebuffer::EndRendering_VK()
 	{
 		vk_framebuffer.layer = -1;
 
+		if(vk_framebuffer.colorImage)
+		{
+			assert(vk_framebuffer.colorImage->layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_framebuffer.colorImage->layout == vk_framebuffer.colorImage->attachmentLayout || vk_framebuffer.colorImage->layout == vk_framebuffer.colorImage->samplerLayout);
+			VK_ChangeImageLayout(vk_framebuffer.colorImage, vk_framebuffer.colorImage->layout, vk_framebuffer.colorImage->samplerLayout, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
+		}
 		if(vk_framebuffer.depthStencilImage)
 		{
 			assert(vk_framebuffer.depthStencilImage->layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->attachmentLayout || vk_framebuffer.depthStencilImage->layout == vk_framebuffer.depthStencilImage->samplerLayout);
-			VK_ChangeImageLayout(vk_framebuffer.depthStencilImage, vk_framebuffer.depthStencilImage->layout, vk_framebuffer.depthStencilImage->samplerLayout, 0, IFC_DST_FOR_COPY | IFC_ATTACHMENT_WRITE_ONLY, vk_context.currentFrameCommandBuffer);
+			VK_ChangeImageLayout(vk_framebuffer.depthStencilImage, vk_framebuffer.depthStencilImage->layout, vk_framebuffer.depthStencilImage->samplerLayout, 0, IFC_SRC_AT_TOP | IFC_SRC_DEPTHSTENCIL_WRITE_ONLY, vk_context.currentFrameCommandBuffer);
 		}
 		R_VK_BeginMainRenderPass();
 	}
