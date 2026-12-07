@@ -67,18 +67,34 @@ typedef struct VKDynamicState_s
 	uint32_t renderHeight;
 	int viewport[4];
 	uint32_t scissor[4];
-	float lineWidth;
 	float clearColor[4];
+	float lineWidth;
 	float clearDepth;
 	int clearStencil;
 	float polygonFactor;
 	float polygonUnits;
 	int cullFace;
+	float depthRanges[2];
 	uint32_t stencilMask[2];
 	int stencilReference[2];
 	uint32_t stencilWriteMask[2];
-	float depthRanges[2];
 } VKDynamicState_t;
+
+typedef struct VKStateAttrib_s
+{
+	int mask;
+	globalState1_t st1;
+	globalState2_t st2;
+	VKDynamicState_t dynamicState;
+} VKStateAttrib_t;
+
+typedef enum VKStateAttribType_e
+{
+	SAT_NONE = 0,
+	SAT_STATIC = 1,
+	SAT_DYNAMIC = 1 << 1,
+	SAT_ALL = SAT_STATIC | SAT_DYNAMIC,
+} VKStateAttribType_t;
 
 /**
  * Vulkan全局后端
@@ -206,6 +222,9 @@ void R_VK_Viewport(int x, int y, int w, int h);
 void R_VK_Scissor(int x, int y, int w, int h);
 void R_VK_LineWidth(float width);
 void R_VK_DepthRange(float minZ, float maxZ);
+void R_VK_ViewportDepthRange(int x, int y, int w, int h, float minZ, float maxZ);
+void R_VK_DumpState(VKStateAttrib_t *ret, int mask);
+void R_VK_RestoreState(const VKStateAttrib_t *src, int mask);
 
 void R_VK_UpdateUniformBufferObject();
 void R_VK_BeginFrame();

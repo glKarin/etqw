@@ -1045,7 +1045,7 @@ static void R_VK_InitBackend()
  */
 static void R_VK_DebugObjects()
 {
-	if (r_vkSetDebugInfo.GetBool() && VK_IsExtensionSupported(VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
+	if (r_vkSetDebugInfo.GetBool() && VK_IsInstanceExtensionSupported(VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
 	{
 		VK_DebugObjects();
 	}
@@ -2260,6 +2260,19 @@ void R_VK_Viewport(int x, int y, int w, int h)
 		VK_Viewport(x, y, w, h, vk_backend.dynamicState.depthRanges[0], vk_backend.dynamicState.depthRanges[1]);
 }
 
+void R_VK_ViewportDepthRange(int x, int y, int w, int h, float minZ, float maxZ)
+{
+	vk_backend.dynamicState.viewport[0] = x;
+	vk_backend.dynamicState.viewport[1] = y;
+	vk_backend.dynamicState.viewport[2] = w;
+	vk_backend.dynamicState.viewport[3] = h;
+	vk_backend.dynamicState.depthRanges[0] = minZ;
+	vk_backend.dynamicState.depthRanges[1] = maxZ;
+
+	if (vk_context.inCommandRecording)
+		VK_Viewport(x, y, w, h, minZ, maxZ);
+}
+
 void R_VK_DepthRange(float minZ, float maxZ)
 {
 	vk_backend.dynamicState.depthRanges[0] = minZ;
@@ -2535,6 +2548,72 @@ void R_VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int wi
 		R_VK_BeginRenderPass();
 		R_VK_SetRenderPass(VK_GetCurrentRenderPass(), 0, 0);
 	}
+}
+
+void R_VK_DumpState(VKStateAttrib_t *ret, int mask)
+{
+	if (mask & SAT_STATIC)
+	{
+		ret->st1 = vk_backend.state.st1;
+		ret->st2 = vk_backend.state.st2;
+	}
+	if (mask & SAT_DYNAMIC)
+		ret->dynamicState = vk_backend.dynamicState;
+	ret->mask = mask;
+}
+
+void R_VK_RestoreState(const VKStateAttrib_t *src, int mask)
+{
+#define VKCMP_NE4(a, b) ((a)[0] != (b)[0] || (a)[1] != (b)[1] || (a)[2] != (b)[2] || (a)[3] != (b)[3])
+#define VKCMP_NE2(a, b) ((a)[0] != (b)[0] || (a)[1] != (b)[1])
+#define VKCOPY_COMP4(a, b) { (a)[0] = (b)[0]; (a)[1] = (b)[1]; (a)[2] = (b)[2]; (a)[3] = (b)[3]; }
+#define VKCOPY_COMP2(a, b) { (a)[0] = (b)[0]; (a)[1] = (b)[1]; }
+
+	if (mask == SAT_NONE)
+		mask = src->mask;
+
+	if (mask & SAT_STATIC)
+	{
+		vk_backend.state.st1 = src->st1;
+		vk_backend.state.st2 = src->st2;
+	}
+
+	if (mask & SAT_DYNAMIC)
+	{
+		if (VKCMP_NE4(vk_backend.dynamicState.viewport, src->dynamicState.viewport) || VKCMP_NE2(vk_backend.dynamicState.depthRanges, src->dynamicState.depthRanges))
+		{
+			R_VK_ViewportDepthRange(src->dynamicState.viewport[0], src->dynamicState.viewport[1], src->dynamicState.viewport[2], src->dynamicState.viewport[3], src->dynamicState.depthRanges[0], src->dynamicState.depthRanges[1]);
+		}
+		if (VKCMP_NE4(vk_backend.dynamicState.scissor, src->dynamicState.scissor))
+		{
+			R_VK_Scissor(src->dynamicState.scissor[0], src->dynamicState.scissor[1], src->dynamicState.scissor[2], src->dynamicState.scissor[3]);
+		}
+		if (vk_backend.dynamicState.lineWidth != src->dynamicState.lineWidth)
+			R_VK_LineWidth(src->dynamicState.lineWidth);
+		if (VKCMP_NE4(vk_backend.dynamicState.clearColor, src->dynamicState.clearColor))
+		{
+			R_VK_ClearColor(src->dynamicState.clearColor[0], src->dynamicState.clearColor[1], src->dynamicState.clearColor[2], src->dynamicState.clearColor[3]);
+		}
+		if (vk_backend.dynamicState.clearDepth != src->dynamicState.clearDepth)
+			R_VK_ClearDepth(src->dynamicState.clearDepth);
+		if (vk_backend.dynamicState.clearStencil != src->dynamicState.clearStencil)
+			R_VK_ClearStencil(src->dynamicState.clearStencil);
+		if (vk_backend.dynamicState.polygonFactor != src->dynamicState.polygonFactor || vk_backend.dynamicState.polygonUnits != src->dynamicState.polygonUnits)
+			R_VK_PolygonOffset(src->dynamicState.polygonFactor, src->dynamicState.polygonUnits);
+		if (vk_backend.dynamicState.cullFace != src->dynamicState.cullFace)
+			R_VK_CullFace(src->dynamicState.cullFace);
+
+		if (vk_backend.dynamicState.stencilReference[0] != src->dynamicState.stencilReference[0] || vk_backend.dynamicState.stencilMask[0] != src->dynamicState.stencilMask[0])
+			VK_StencilFuncSeparate(VK_STENCIL_FACE_FRONT_BIT, vk_backend.dynamicState.stencilReference[0], vk_backend.dynamicState.stencilMask[0]);
+		if (vk_backend.dynamicState.stencilReference[1] != src->dynamicState.stencilReference[1] || vk_backend.dynamicState.stencilMask[1] != src->dynamicState.stencilMask[1])
+			VK_StencilFuncSeparate(VK_STENCIL_FACE_BACK_BIT, vk_backend.dynamicState.stencilReference[1], vk_backend.dynamicState.stencilMask[1]);
+		if (vk_backend.dynamicState.stencilWriteMask[0] != src->dynamicState.stencilWriteMask[0])
+			VK_StencilMaskSeparate(VK_STENCIL_FACE_FRONT_BIT, vk_backend.dynamicState.stencilWriteMask[0]);
+		if (vk_backend.dynamicState.stencilWriteMask[1] != src->dynamicState.stencilWriteMask[1])
+			VK_StencilMaskSeparate(VK_STENCIL_FACE_BACK_BIT, vk_backend.dynamicState.stencilWriteMask[1]);
+	}
+#undef VKCMP_NE4
+#undef VKCMP_NE2
 }
 
 #ifdef _SHADOW_MAPPING

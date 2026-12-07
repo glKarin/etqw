@@ -123,7 +123,7 @@ void VKGL_FUNC(glReadPixels) (GLint x, GLint y, GLsizei width, GLsizei height, G
 
 	R_VK_AllocStageReadBuffer(size, &map);
 
-	VK_CopyColorAttachmentImageToBuffer(map.buffer, x, vk_context.swapchain.height - y - height, width, height, map.offset, width, height, vk_buffer.stagingReadBuffer.currentStageCommandBuffer);
+	VK_CopyColorAttachmentImageToBuffer(map.buffer, NULL, x, vk_context.swapchain.height - y - height, width, height, map.offset, width, height, vk_buffer.stagingReadBuffer.currentStageCommandBuffer);
 
 	R_VK_EndStageReadBuffer();
 
@@ -259,3 +259,139 @@ void R_AddClearColorCmd(void)
 	cmd->commandId = RC_CLEAR_COLOR;
 }
 #endif
+
+void RB_RenderDepthToColor_VK(bool notPack)
+{
+	VKStateAttrib_t attrib;
+    R_VK_DumpState(&attrib, SAT_STATIC);
+    qglDisable(GL_STENCIL_TEST);
+    qglDisable(GL_DEPTH_TEST);
+    qglDepthMask(GL_FALSE);
+    qglDisable(GL_BLEND);
+
+    GL_UseProgram(&depthToColorShader);
+
+	depthStencilRenderer.Blit(GL_DEPTH_BUFFER_BIT);
+
+    GL_SelectTextureNoClient(0);
+	depthStencilRenderer.BindDepth();
+
+    float tcw, tch;
+    if(depthStencilRenderer.Width() == depthStencilRenderer.UploadWidth())
+        tcw = 1.0f;
+    else
+        tcw = (float)depthStencilRenderer.Width() / (float)depthStencilRenderer.UploadWidth();
+    if(depthStencilRenderer.Height() == depthStencilRenderer.UploadHeight())
+        tch = 1.0f;
+    else
+        tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
+
+    const float width = 1.0f;
+    const float height = 1.0f;
+	idDrawVert vs[4];
+	vs[0].xyz[0] = 0.0f; vs[0].xyz[1] = 0.0f; vs[0].xyz[2] = 0.0f;
+	vs[1].xyz[0] = 0.0f; vs[1].xyz[1] = height; vs[1].xyz[2] = 0.0f;
+	vs[2].xyz[0] = width; vs[2].xyz[1] = 0.0f; vs[2].xyz[2] = 0.0f;
+	vs[3].xyz[0] = width; vs[3].xyz[1] = height; vs[3].xyz[2] = 0.0f;
+
+	vs[0].st[0] = 0.0f; vs[0].st[1] = 0.0f;
+	vs[1].st[0] = 0.0f; vs[1].st[1] = tch;
+	vs[2].st[0] = tcw; vs[2].st[1] = 0.0f;
+	vs[3].st[0] = tcw; vs[3].st[1] = tch;
+
+	vertexCache.BindBuffer_VK(NULL);
+    GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
+    GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_TexCoord));
+
+	idDrawVert *ptr = (idDrawVert *)R_VK_VertexAttribPointer(sizeof(vs), vs);
+
+	GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_Vertex), 2, GL_FLOAT, false, sizeof(idDrawVert), &ptr->xyz);
+	GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_TexCoord), 2, GL_FLOAT, false, sizeof(idDrawVert), &ptr->st);
+
+    GLfloat	mvp[16];
+    esMatrixLoadIdentity((ESMatrix *)mvp);
+	esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
+	float vk_mvpMatrix[16];
+	R_VK_ClipSpaceZAndFlipY(vk_mvpMatrix, mvp);
+    esMatrixTranspose((ESMatrix *)mvp);
+    GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), vk_mvpMatrix);
+
+    GL_Uniform1i(SHADER_PARMS_ADDR(u_uniformParm, 0), int(notPack));
+
+    qglDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    GL_DisableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
+    GL_DisableVertexAttribArray(offsetof(shaderProgram_t, attr_TexCoord));
+
+    GL_UseProgram(NULL);
+
+	R_VK_RestoreState(&attrib, SAT_NONE);
+}
+
+void RB_RenderStencilToColor_VK(bool comp)
+{
+	VKStateAttrib_t attrib;
+    R_VK_DumpState(&attrib, SAT_STATIC);
+    qglDisable(GL_STENCIL_TEST);
+    qglDisable(GL_DEPTH_TEST);
+    qglDepthMask(GL_FALSE);
+    qglDisable(GL_BLEND);
+
+    GL_UseProgram(&stencilToColorShader);
+
+	depthStencilRenderer.Blit(GL_STENCIL_BUFFER_BIT);
+
+    GL_SelectTextureNoClient(0);
+	depthStencilRenderer.BindStencil();
+
+    float tcw, tch;
+    if(depthStencilRenderer.Width() == depthStencilRenderer.UploadWidth())
+        tcw = 1.0f;
+    else
+        tcw = (float)depthStencilRenderer.Width() / (float)depthStencilRenderer.UploadWidth();
+    if(depthStencilRenderer.Height() == depthStencilRenderer.UploadHeight())
+        tch = 1.0f;
+    else
+        tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
+
+    const float width = 1.0f;
+    const float height = 1.0f;
+	idDrawVert vs[4];
+	vs[0].xyz[0] = 0.0f; vs[0].xyz[1] = 0.0f; vs[0].xyz[2] = 0.0f;
+	vs[1].xyz[0] = 0.0f; vs[1].xyz[1] = height; vs[1].xyz[2] = 0.0f;
+	vs[2].xyz[0] = width; vs[2].xyz[1] = 0.0f; vs[2].xyz[2] = 0.0f;
+	vs[3].xyz[0] = width; vs[3].xyz[1] = height; vs[3].xyz[2] = 0.0f;
+
+	vs[0].st[0] = 0.0f; vs[0].st[1] = 0.0f;
+	vs[1].st[0] = 0.0f; vs[1].st[1] = tch;
+	vs[2].st[0] = tcw; vs[2].st[1] = 0.0f;
+	vs[3].st[0] = tcw; vs[3].st[1] = tch;
+
+	vertexCache.BindBuffer_VK(NULL);
+    GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
+    GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_TexCoord));
+
+	idDrawVert *ptr = (idDrawVert *)R_VK_VertexAttribPointer(sizeof(vs), vs);
+
+	GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_Vertex), 2, GL_FLOAT, false, sizeof(idDrawVert), &ptr->xyz);
+	GL_VertexAttribPointer(offsetof(shaderProgram_t, attr_TexCoord), 2, GL_FLOAT, false, sizeof(idDrawVert), &ptr->st);
+
+    GLfloat	mvp[16];
+    esMatrixLoadIdentity((ESMatrix *)mvp);
+	esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
+	float vk_mvpMatrix[16];
+	R_VK_ClipSpaceZAndFlipY(vk_mvpMatrix, mvp);
+    esMatrixTranspose((ESMatrix *)mvp);
+    GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), vk_mvpMatrix);
+
+    GL_Uniform1i(SHADER_PARMS_ADDR(u_uniformParm, 0), comp);
+
+    qglDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    GL_DisableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
+    GL_DisableVertexAttribArray(offsetof(shaderProgram_t, attr_TexCoord));
+
+    GL_UseProgram(NULL);
+
+	R_VK_RestoreState(&attrib, SAT_NONE);
+}

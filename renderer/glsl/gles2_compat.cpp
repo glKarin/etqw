@@ -1610,8 +1610,8 @@ void RB_RenderDepthToColor(bool notPack = false)
     else
         tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
 
-    float width = 1.0f;
-    float height = 1.0f;
+    const float width = 1.0f;
+    const float height = 1.0f;
     GLfloat vertexes[] = {
             0.0f, 0.0f,
             0.0f, 0.0f,
@@ -1623,11 +1623,6 @@ void RB_RenderDepthToColor(bool notPack = false)
             width, height,
     };
 
-#ifdef _VULKAN
-    if (USING_VULKAN)
-        vertexCache.BindBuffer_VK(NULL);
-    else
-#endif
     qglBindBuffer(GL_ARRAY_BUFFER, 0);
     GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
     GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_TexCoord));
@@ -1638,14 +1633,6 @@ void RB_RenderDepthToColor(bool notPack = false)
     GLfloat	mvp[16];
     esMatrixLoadIdentity((ESMatrix *)mvp);
     esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
-#ifdef _VULKAN
-	if (USING_VULKAN)
-	{
-		static float vk_ProjectionMatrix[16];
-		R_VK_ClipSpaceZAndFlipY(vk_ProjectionMatrix, mvp);
-	}
-	else
-#endif
     esMatrixTranspose((ESMatrix *)mvp);
     GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), mvp);
 
@@ -1690,8 +1677,8 @@ void RB_RenderStencilToColor(int comp = 0)
     else
         tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
 
-    float width = 1.0f;
-    float height = 1.0f;
+    const float width = 1.0f;
+    const float height = 1.0f;
     GLfloat vertexes[] = {
             0.0f, 0.0f,
             0.0f, 0.0f,
@@ -1703,11 +1690,6 @@ void RB_RenderStencilToColor(int comp = 0)
             width, height,
     };
 
-#ifdef _VULKAN
-    if (USING_VULKAN)
-        vertexCache.BindBuffer_VK(NULL);
-    else
-#endif
     qglBindBuffer(GL_ARRAY_BUFFER, 0);
     GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
     GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_TexCoord));
@@ -1719,14 +1701,6 @@ void RB_RenderStencilToColor(int comp = 0)
     esMatrixLoadIdentity((ESMatrix *)mvp);
     esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
     esMatrixTranspose((ESMatrix *)mvp);
-#ifdef _VULKAN
-	if (USING_VULKAN)
-	{
-		float vk_ProjectionMatrix[16];
-		R_VK_ClipSpaceZAndFlipY(vk_ProjectionMatrix, mvp);
-	}
-	else
-#endif
     GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), mvp);
 
     GL_Uniform1i(SHADER_PARMS_ADDR(u_uniformParm, 0), comp);

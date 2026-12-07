@@ -831,6 +831,16 @@ Draw the depth buffer as colors
 */
 void RB_ShowDepthBuffer(void)
 {
+#ifdef _VULKAN
+	if (USING_VULKAN)
+	{
+		if (!r_showDepth.GetBool()) {
+			return;
+		}
+		RB_RenderDepthToColor_VK(r_showDepth.GetInteger() == 1);
+		return;
+	}
+#endif
 //#if !defined(GL_ES_VERSION_2_0) // qglReadPixels(GL_DEPTH_COMPONENT)
 #if !defined(__ANDROID__)
     if (!r_showDepth.GetBool()) {
@@ -959,6 +969,33 @@ Draw the stencil buffer as colors
 */
 void RB_ShowStencilBuffer(void)
 {
+#ifdef _VULKAN
+	if (USING_VULKAN)
+	{
+		if (r_showStencil.GetInteger() < 16) {
+			return;
+		}
+
+		int comp = 0;
+#if !defined(__ANDROID__) // using shader
+		if(r_showStencil.GetInteger() == 16 || (r_showStencil.GetInteger() & 32))
+			comp |= 1;
+		if(r_showStencil.GetInteger() == 16 || (r_showStencil.GetInteger() & 64))
+			comp |= 2;
+		if(r_showStencil.GetInteger() == 16 || (r_showStencil.GetInteger() & 128))
+			comp |= 4;
+#else
+		if(r_showStencil.GetInteger() == 1 || (r_showStencil.GetInteger() & 2))
+			comp |= 1;
+		if(r_showStencil.GetInteger() == 1 || (r_showStencil.GetInteger() & 4))
+			comp |= 2;
+		if(r_showStencil.GetInteger() == 1 || (r_showStencil.GetInteger() & 8))
+			comp |= 4;
+#endif
+		RB_RenderStencilToColor_VK(comp);
+		return;
+	}
+#endif
 //#if !defined(GL_ES_VERSION_2_0) // qglReadPixels(GL_STENCIL_INDEX)
 #if !defined(__ANDROID__)
     if (!r_showStencil.GetBool()) {
