@@ -1,6 +1,8 @@
 #ifndef _VULKAN_VKGL_H
 #define _VULKAN_VKGL_H
 
+#include <Volk/volk.h>
+
 #include "../qgl.h"
 
 
@@ -15,6 +17,8 @@
 
 void VKGL_FUNC(glPolygonMode)(GLenum face, GLenum mode);
 
+VkFormat R_VK_GLDepthStencilFormat(GLenum glFormat);
+VkFormat R_VK_GLColorFormat(GLenum glFormat);
 void R_VK_LoadOpenGLCompatFunc(void);
 
 #endif //_VULKAN_VKGL_H

@@ -87,7 +87,7 @@ int VK_StrSplit(const char *str, char delim, char **tokens)
 
     if (tokens)
     {
-        char *tmp = strdup(str);
+        char *tmp = VKSTRDUP(str);
         int i = 0;
         char ch;
         char *cur = tmp;
@@ -98,7 +98,7 @@ int VK_StrSplit(const char *str, char delim, char **tokens)
             {
                 ch = cur[idx - cur];
                 cur[idx - cur] = '\0';
-                tokens[i] = strdup(cur);
+                tokens[i] = VKSTRDUP(cur);
                 cur[idx - cur] = ch;
                 i++;
             }
@@ -111,7 +111,7 @@ int VK_StrSplit(const char *str, char delim, char **tokens)
             idx = tmp + length;
             ch = cur[idx - cur];
             cur[idx - cur] = '\0';
-            tokens[i] = strdup(cur);
+            tokens[i] = VKSTRDUP(cur);
             cur[idx - cur] = ch;
             i++;
         }
@@ -363,7 +363,7 @@ int VK_GLSL_GetSpirvSamplers(const uint32_t *data, int length, char ***ret)
 		char **ptr = &(*ret)[0];
 		for(auto &sampler : resources.sampled_images)
 		{
-			*ptr++ = strdup(sampler.name.c_str());
+			*ptr++ = VKSTRDUP(sampler.name.c_str());
 		}
 	}
 

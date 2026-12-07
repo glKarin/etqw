@@ -715,6 +715,31 @@ void VKGL_FUNC(glPolygonMode)(GLenum face, GLenum mode)
 	R_VK_PolygonMode(GL_GetPolygonMode(mode));
 }
 
+VkFormat R_VK_GLDepthStencilFormat(GLenum glFormat)
+{
+	switch (glFormat)
+	{
+		case GL_DEPTH_COMPONENT16: return VK_FORMAT_D16_UNORM;
+		case GL_DEPTH_COMPONENT24: return VK_FORMAT_D24_UNORM_S8_UINT;
+		case GL_DEPTH_COMPONENT32F: return VK_FORMAT_D32_SFLOAT;
+		case GL_DEPTH32F_STENCIL8:  return VK_FORMAT_D32_SFLOAT_S8_UINT;
+		default: Sys_Error("Unexpected OpenGL depth format 0x%X\n", glFormat); return VK_FORMAT_UNDEFINED;
+	}
+}
+
+VkFormat R_VK_GLColorFormat(GLenum glFormat)
+{
+	switch (glFormat)
+	{
+		case GL_RGBA: case GL_RGBA8: return VK_FORMAT_R8G8B8A8_UNORM;
+		case GL_RGB: case GL_RGB8: return VK_FORMAT_R8G8B8_UNORM;
+		case GL_R16F: return VK_FORMAT_R16_SFLOAT;
+		case GL_RGBA32F: return VK_FORMAT_R32G32B32A32_SFLOAT;
+		case GL_ALPHA: return VK_FORMAT_A8_UNORM;
+		default: Sys_Error("Unexpected OpenGL color format 0x%X\n", glFormat); return VK_FORMAT_UNDEFINED;
+	}
+}
+
 #include "gl_placeholder.inc.h"
 
 void R_VK_LoadOpenGLCompatFunc(void)
