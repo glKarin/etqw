@@ -1035,4 +1035,10 @@ typedef struct VKPoolRecycleNode_s
 		VKFREE(str); \
 	}
 
+#ifdef _MSC_VER
+#define VKSTRDUP(x) _strdup(x)
+#else
+#define VKSTRDUP(x) strdup(x)
+#endif
+
 #endif //_VULKAN_VKCONTAINER_H

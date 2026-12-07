@@ -114,6 +114,10 @@ void R_VK_AddLoadBufferList( struct vertCache_s *block );
 void R_VK_HandleLoadBufferList( void );
 bool R_VK_DisableUploadBuffer(void);
 
+VkSampler R_VK_GetSampler(textureFilter_t linear, textureRepeat_t repeat, bool depthCmp, float lod);
+void RB_RenderDepthToColor_VK(bool notPack = false);
+void RB_RenderStencilToColor_VK(bool comp = 0);
+
 void R_VK_AddCommands();
 #if 0
 void RB_ClearColor(const void *data);

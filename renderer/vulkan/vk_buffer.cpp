@@ -37,19 +37,19 @@ static void R_VK_InitBufferBlock(VKBufferBlock_t *block, int type, int size) {
 	{
 		case BT_VERTEX:
 		case BT_VERTEX_DST:
-			block->alignment = vk_context.physicalDeviceProperties.limits.minStorageBufferOffsetAlignment;
+			block->alignment = vk_context.physicalDevice.properties.limits.minStorageBufferOffsetAlignment;
 			break;
 		case BT_INDEX:
 		case BT_INDEX_DST:
-			block->alignment = vk_context.physicalDeviceProperties.limits.minStorageBufferOffsetAlignment;
+			block->alignment = vk_context.physicalDevice.properties.limits.minStorageBufferOffsetAlignment;
 			break;
 		case BT_UNIFORM:
 		case BT_UNIFORM_DST:
-			block->alignment = vk_context.physicalDeviceProperties.limits.minUniformBufferOffsetAlignment;
+			block->alignment = vk_context.physicalDevice.properties.limits.minUniformBufferOffsetAlignment;
 			break;
 		case BT_TRANSFER:
 		case BT_TRANSFER_DST:
-			block->alignment = vk_context.physicalDeviceProperties.limits.optimalBufferCopyOffsetAlignment;
+			block->alignment = vk_context.physicalDevice.properties.limits.optimalBufferCopyOffsetAlignment;
 			break;
 		default:
 			Sys_Error("Unexpected buffer type: %d\n", type);
@@ -140,10 +140,16 @@ static void R_VK_ResetBufferBlock(VKBufferBlock_t *block) {
 static void R_VK_FlushBufferBlock(VKBufferBlock_t *block) {
 	if(block->ptr && block->offset > 0)
 	{
-		VkDeviceSize size = VKMEM_ALIGN(block->offset, vk_context.physicalDeviceProperties.limits.nonCoherentAtomSize);
+		VkDeviceSize size = VKMEM_ALIGN(block->offset, vk_context.physicalDevice.properties.limits.nonCoherentAtomSize);
 		if (size > block->buffer->size)
 			size = VK_WHOLE_SIZE;
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
+#ifdef VMA_NEW
+		if (block->type == BT_TRANSFER_DST)
+			vmaInvalidateAllocation(vk_context.vmaAllocator, block->buffer->vmaAllocation, 0, size);
+		else
+			vmaFlushAllocation(vk_context.vmaAllocator, block->buffer->vmaAllocation, 0, size);
+#else
 		VmaMappedMemoryRange mappedMemoryRange;
 		VKZERO(mappedMemoryRange);
 		mappedMemoryRange.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
@@ -154,6 +160,7 @@ static void R_VK_FlushBufferBlock(VKBufferBlock_t *block) {
 			vmaInvalidateMappedMemoryRanges(vk_context.vmaAllocator, 1, &mappedMemoryRange);
 		else
 			vmaFlushMappedMemoryRanges(vk_context.vmaAllocator, 1, &mappedMemoryRange);
+#endif
 #else
 		VkMappedMemoryRange mappedMemoryRange;
 		VKZERO(mappedMemoryRange);
@@ -237,67 +244,147 @@ static bool R_VK_FlushBufferQueue(VKBufferQueue_t *cache) {
 	int num = 0;
 	cache->usedMemory = 0;
 	VKBufferBlock_t *block = cache->list;
+	VKBufferBlock_t *first = NULL;
 	for (int i = 0; i < cache->num; i++, block++) {
 		if(block->ptr && block->offset > 0)
 		{
 			cache->usedMemory += block->offset;
 			num++;
+			if(!first)
+				first = block;
 		}
 	}
 
 	if(num == 0)
 		return false;
+	else if(num == 1)
+	{
+		VkDeviceSize size = VKMEM_ALIGN(first->offset, vk_context.physicalDevice.properties.limits.nonCoherentAtomSize);
+		if (size > first->buffer->size)
+			size = VK_WHOLE_SIZE;
 
-	int numi = 0;
-	block = cache->list;
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
-	VmaMappedMemoryRange *mappedMemoryRanges = (VmaMappedMemoryRange *)VKMALLOCT(sizeof(*mappedMemoryRanges) * num, VKBufferQueue_t::VmaMappedMemoryRange);
-	VKPTRNZERO(mappedMemoryRanges, num);
-	for (int i = 0; i < cache->num; i++, block++) {
-		if(block->ptr && block->offset > 0)
-		{
-			VkDeviceSize size = VKMEM_ALIGN(block->offset, vk_context.physicalDeviceProperties.limits.nonCoherentAtomSize);
-			if (size > block->buffer->size)
-				size = VK_WHOLE_SIZE;
-
-			mappedMemoryRanges[numi].sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
-			mappedMemoryRanges[numi].offset = 0;
-			mappedMemoryRanges[numi].size = size;
-			mappedMemoryRanges[numi].allocation = block->buffer->vmaAllocation;
-
-			numi++;
-		}
-	}
-
-	if (cache->bufferType == BT_TRANSFER_DST)
-		vmaInvalidateMappedMemoryRanges(vk_context.vmaAllocator, num, mappedMemoryRanges);
-	else
-		vmaFlushMappedMemoryRanges(vk_context.vmaAllocator, num, mappedMemoryRanges);
+#ifdef VMA_NEW
+		if (block->type == BT_TRANSFER_DST)
+			vmaInvalidateAllocation(vk_context.vmaAllocator, first->buffer->vmaAllocation, 0, size);
+		else
+			vmaFlushAllocation(vk_context.vmaAllocator, first->buffer->vmaAllocation, 0, size);
 #else
-	VkMappedMemoryRange *mappedMemoryRanges = (VkMappedMemoryRange *)VKMALLOCT(sizeof(*mappedMemoryRanges) * num, VKBufferQueue_t::VmaMappedMemoryRange);
-	VKPTRNZERO(mappedMemoryRanges, num);
-	for (int i = 0; i < cache->num; i++, block++) {
-		if(block->ptr && block->offset > 0)
-		{
-			VkDeviceSize size = VKMEM_ALIGN(block->offset, vk_context.physicalDeviceProperties.limits.nonCoherentAtomSize);
-			if (size > block->buffer->size)
-				size = VK_WHOLE_SIZE;
+		VmaMappedMemoryRange mappedMemoryRange;
+		VKZERO(mappedMemoryRange);
+		mappedMemoryRange.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+		mappedMemoryRange.offset = 0;
+		mappedMemoryRange.size = size;
+		mappedMemoryRange.allocation = first->buffer->vmaAllocation;
 
-			mappedMemoryRanges[numi].sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
-			mappedMemoryRanges[numi].offset = 0;
-			mappedMemoryRanges[numi].size = size;
-			mappedMemoryRanges[numi].memory = block->buffer->memory;
+		if (cache->bufferType == BT_TRANSFER_DST)
+			vmaInvalidateMappedMemoryRanges(vk_context.vmaAllocator, 1, &mappedMemoryRange);
+		else
+			vmaFlushMappedMemoryRanges(vk_context.vmaAllocator, 1, &mappedMemoryRange);
+#endif
+#else
+		VkMappedMemoryRange mappedMemoryRange;
+		VKZERO(mappedMemoryRange);
+		mappedMemoryRange.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+		mappedMemoryRange.offset = 0;
+		mappedMemoryRange.size = size;
+		mappedMemoryRange.memory = first->buffer->memory;
 
-			numi++;
-		}
-	}
-
-	vkFlushMappedMemoryRanges(vk_context.device, num, mappedMemoryRanges);
+		if (cache->bufferType == BT_TRANSFER_DST)
+			vkInvalidateMappedMemoryRanges(vk_context.device, 1, &mappedMemoryRange);
+		else
+			vkFlushMappedMemoryRanges(vk_context.device, 1, &mappedMemoryRange);
 #endif
 
-	VKFREE(mappedMemoryRanges);
+		return true;
+	}
+	else
+	{
+		int numi = 0;
+		block = cache->list;
+#ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
+#ifdef VMA_NEW
+		const int allocationsSize = sizeof(VmaAllocation) * num;
+		const int rangeSize = sizeof(VkDeviceSize) * num;
+		const int totalSize = allocationsSize + rangeSize + rangeSize;
+		char *mappedMemoryRanges = (char *)malloc(totalSize);
+		memset(mappedMemoryRanges, 0, totalSize);
+		VmaAllocation *allocations = (VmaAllocation *)mappedMemoryRanges;
+		VkDeviceSize *offsets = (VkDeviceSize *)(mappedMemoryRanges + allocationsSize);
+		VkDeviceSize *sizes = (VkDeviceSize *)(mappedMemoryRanges + allocationsSize + rangeSize);
 
-	return true;
+		for (int i = 0; i < cache->num; i++, block++) {
+			if(block->ptr && block->offset > 0)
+			{
+				VkDeviceSize size = VKMEM_ALIGN(block->offset, vk_context.physicalDevice.properties.limits.nonCoherentAtomSize);
+				if (size > block->buffer->size)
+					size = VK_WHOLE_SIZE;
+
+				offsets[numi] = 0;
+				sizes[numi] = size;
+				allocations[numi] = block->buffer->vmaAllocation;
+
+				numi++;
+			}
+		}
+
+		if (block->type == BT_TRANSFER_DST)
+			vmaInvalidateAllocations(vk_context.vmaAllocator, num, allocations, offsets, sizes);
+		else
+			vmaFlushAllocations(vk_context.vmaAllocator, num, allocations, offsets, sizes);
+#else
+		VmaMappedMemoryRange *mappedMemoryRanges = (VmaMappedMemoryRange *)VKMALLOCT(sizeof(*mappedMemoryRanges) * num, VKBufferQueue_t::VmaMappedMemoryRange);
+		VKPTRNZERO(mappedMemoryRanges, num);
+		for (int i = 0; i < cache->num; i++, block++) {
+			if(block->ptr && block->offset > 0)
+			{
+				VkDeviceSize size = VKMEM_ALIGN(block->offset, vk_context.physicalDeviceProperties.limits.nonCoherentAtomSize);
+				if (size > block->buffer->size)
+					size = VK_WHOLE_SIZE;
+
+				mappedMemoryRanges[numi].sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+				mappedMemoryRanges[numi].offset = 0;
+				mappedMemoryRanges[numi].size = size;
+				mappedMemoryRanges[numi].allocation = block->buffer->vmaAllocation;
+
+				numi++;
+			}
+		}
+
+		if (cache->bufferType == BT_TRANSFER_DST)
+			vmaInvalidateMappedMemoryRanges(vk_context.vmaAllocator, num, mappedMemoryRanges);
+		else
+			vmaFlushMappedMemoryRanges(vk_context.vmaAllocator, num, mappedMemoryRanges);
+#endif
+#else
+		VkMappedMemoryRange *mappedMemoryRanges = (VkMappedMemoryRange *)VKMALLOCT(sizeof(*mappedMemoryRanges) * num, VKBufferQueue_t::VmaMappedMemoryRange);
+		VKPTRNZERO(mappedMemoryRanges, num);
+		for (int i = 0; i < cache->num; i++, block++) {
+			if(block->ptr && block->offset > 0)
+			{
+				VkDeviceSize size = VKMEM_ALIGN(block->offset, vk_context.physicalDeviceProperties.limits.nonCoherentAtomSize);
+				if (size > block->buffer->size)
+					size = VK_WHOLE_SIZE;
+
+				mappedMemoryRanges[numi].sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+				mappedMemoryRanges[numi].offset = 0;
+				mappedMemoryRanges[numi].size = size;
+				mappedMemoryRanges[numi].memory = block->buffer->memory;
+
+				numi++;
+			}
+		}
+
+		if (cache->bufferType == BT_TRANSFER_DST)
+			vkInvalidateMappedMemoryRanges(vk_context.device, num, mappedMemoryRanges);
+		else
+			vkFlushMappedMemoryRanges(vk_context.device, num, mappedMemoryRanges);
+#endif
+
+		VKFREE(mappedMemoryRanges);
+
+		return true;
+	}
 }
 
 void R_VK_InitBuffer(void)
