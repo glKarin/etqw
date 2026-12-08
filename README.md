@@ -6,17 +6,17 @@
 > Not supported
 * [ ] ETC/ETC2 compression image
 * [ ] Copy depth/stencil image to image if MSAA enabled
-* ...
-
-
+* ...  
+  
+  
 > Bugs
 * [ ] Copy framebuffer image for postprocess when vision triggered
 * [ ] Capture to file/screenshot
-* ...
-
-
+* ...  
+  
+  
 > Changes with OpenGL/ES
-* [*] DXT compression images on Android
+* [x] DXT compression images on Android
 
 -------------------
 
