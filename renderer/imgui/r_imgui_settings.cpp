@@ -1147,8 +1147,11 @@ ID_INLINE static void ImGui_RegisterVulkan(void)
     ImGui_RegisterCvar("r_vkSetDebugInfo", "Setup object debug info", IGF_COMPONENT_COMBO | IGF_GROUP_VULKAN, "0=Disable;1=Enable;2=Enable and print");
     ImGui_RegisterCvar("r_vkEnableValidationLayer", "Enable validation layer", IGF_GROUP_VULKAN);
     ImGui_RegisterCvar("r_vkUseGlobalUniform", "Using global uniform", IGF_GROUP_VULKAN);
-    ImGui_RegisterDivide(IGF_GROUP_VULKAN);
+    ImGui_RegisterCvar("r_vkUseDynamicRendering", "Using dynamic rendering", IGF_GROUP_VULKAN);
+    ImGui_RegisterCvar("r_vkPhysicalDevice", "Force select physical device", IGF_GROUP_VULKAN);
+    ImGui_RegisterCvar("r_vkShrinkStageBuffer", "Shrink staging buffer", IGF_GROUP_VULKAN);
     ImGui_RegisterCvar("harm_r_shaderProgramVKDir", "External Vulkan GLSL shader path", IGF_GROUP_VULKAN);
+    ImGui_RegisterDivide(IGF_GROUP_VULKAN);
 
     ImGui_RegisterLabel("Context", IGF_GROUP_VULKAN);
     ImGui_RegisterCvar("r_vkContextPipelineSize", "Global pipeline list initialize size", IGF_GROUP_VULKAN);

@@ -16,13 +16,9 @@ typedef struct VKGlobalUniformObject_s
 #define UBO_MAT4(x) UBO_DEF(mat4, x)
 #define UBO_VEC4(x) UBO_DEF(vec4, x)
 #define UBO_FLOAT(x) UBO_DEF(float, x)
-#define UBO_INT(x) UBO_DEF(int, x)
-#define UBO_BOOL(x) UBO_DEF(bool32, x)
 #define UBO_VEC2(x) UBO_DEF(vec2, x)
 #define UBO_MAT4_N(x, n) UBO_MAT4(x)[n]
 #define UBO_VEC4_N(x, n) UBO_VEC4(x)[n]
-#define UBO_INT_N(x, n) UBO_INT(x)[n]
-#define UBO_BOOL_N(x, n) UBO_BOOL(x)[n]
 
 #include "ubo_prop_global.inc.h"
 #undef UBO_DEF
@@ -40,13 +36,9 @@ typedef struct VKGlobalUniformObjectState_s
 #define UBO_MAT4(x) imat4 x
 #define UBO_VEC4(x) ivec4 x
 #define UBO_FLOAT UBO_DEF
-#define UBO_INT UBO_DEF
-#define UBO_BOOL UBO_DEF
 #define UBO_VEC2(x) ivec2 x
 #define UBO_MAT4_N(x, n) UBO_MAT4(x)[n]
 #define UBO_VEC4_N(x, n) UBO_VEC4(x)[n]
-#define UBO_INT_N(x, n) UBO_INT(x)[n]
-#define UBO_BOOL_N(x, n) UBO_BOOL(x)[n]
 
 #include "ubo_prop_global.inc.h"
 #undef UBO_DEF
@@ -69,13 +61,9 @@ typedef VKGlobalUniformObjectState_t VKGlobalUniformObjectLocation_t;
 #define UBO_MAT4 UBO_DEF
 #define UBO_VEC4 UBO_DEF
 #define UBO_FLOAT UBO_DEF
-#define UBO_INT UBO_DEF
-#define UBO_BOOL UBO_DEF
 #define UBO_VEC2 UBO_DEF
 #define UBO_MAT4_N(x, n) UBO_DEF(x)
 #define UBO_VEC4_N(x, n) UBO_DEF(x)
-#define UBO_INT_N(x, n) UBO_DEF(x)
-#define UBO_BOOL_N(x, n) UBO_DEF(x)
 
 #include "ubo_prop_global.inc.h"
 #undef UBO_DEF

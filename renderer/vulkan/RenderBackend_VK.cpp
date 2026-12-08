@@ -286,18 +286,16 @@ void RB_RenderDepthToColor_VK(bool notPack)
     else
         tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
 
-    const float width = 1.0f;
-    const float height = 1.0f;
 	idDrawVert vs[4];
 	vs[0].xyz[0] = 0.0f; vs[0].xyz[1] = 0.0f; vs[0].xyz[2] = 0.0f;
-	vs[1].xyz[0] = 0.0f; vs[1].xyz[1] = height; vs[1].xyz[2] = 0.0f;
-	vs[2].xyz[0] = width; vs[2].xyz[1] = 0.0f; vs[2].xyz[2] = 0.0f;
-	vs[3].xyz[0] = width; vs[3].xyz[1] = height; vs[3].xyz[2] = 0.0f;
+	vs[1].xyz[0] = 0.0f; vs[1].xyz[1] = 1.0f; vs[1].xyz[2] = 0.0f;
+	vs[2].xyz[0] = 1.0f; vs[2].xyz[1] = 0.0f; vs[2].xyz[2] = 0.0f;
+	vs[3].xyz[0] = 1.0f; vs[3].xyz[1] = 1.0f; vs[3].xyz[2] = 0.0f;
 
-	vs[0].st[0] = 0.0f; vs[0].st[1] = 0.0f;
-	vs[1].st[0] = 0.0f; vs[1].st[1] = tch;
-	vs[2].st[0] = tcw; vs[2].st[1] = 0.0f;
-	vs[3].st[0] = tcw; vs[3].st[1] = tch;
+	vs[0].st[0] = 0.0f; vs[0].st[1] = tch;
+	vs[1].st[0] = 0.0f; vs[1].st[1] = 0.0f;
+	vs[2].st[0] = tcw; vs[2].st[1] = tch;
+	vs[3].st[0] = tcw; vs[3].st[1] = 0.0f;
 
 	vertexCache.BindBuffer_VK(NULL);
     GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
@@ -313,7 +311,6 @@ void RB_RenderDepthToColor_VK(bool notPack)
 	esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
 	float vk_mvpMatrix[16];
 	R_VK_ClipSpaceZAndFlipY(vk_mvpMatrix, mvp);
-    esMatrixTranspose((ESMatrix *)mvp);
     GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), vk_mvpMatrix);
 
     GL_Uniform1i(SHADER_PARMS_ADDR(u_uniformParm, 0), int(notPack));
@@ -328,7 +325,7 @@ void RB_RenderDepthToColor_VK(bool notPack)
 	R_VK_RestoreState(&attrib, SAT_NONE);
 }
 
-void RB_RenderStencilToColor_VK(bool comp)
+void RB_RenderStencilToColor_VK(int comp)
 {
 	VKStateAttrib_t attrib;
     R_VK_DumpState(&attrib, SAT_STATIC);
@@ -354,18 +351,16 @@ void RB_RenderStencilToColor_VK(bool comp)
     else
         tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
 
-    const float width = 1.0f;
-    const float height = 1.0f;
 	idDrawVert vs[4];
 	vs[0].xyz[0] = 0.0f; vs[0].xyz[1] = 0.0f; vs[0].xyz[2] = 0.0f;
-	vs[1].xyz[0] = 0.0f; vs[1].xyz[1] = height; vs[1].xyz[2] = 0.0f;
-	vs[2].xyz[0] = width; vs[2].xyz[1] = 0.0f; vs[2].xyz[2] = 0.0f;
-	vs[3].xyz[0] = width; vs[3].xyz[1] = height; vs[3].xyz[2] = 0.0f;
+	vs[1].xyz[0] = 0.0f; vs[1].xyz[1] = 1.0f; vs[1].xyz[2] = 0.0f;
+	vs[2].xyz[0] = 1.0f; vs[2].xyz[1] = 0.0f; vs[2].xyz[2] = 0.0f;
+	vs[3].xyz[0] = 1.0f; vs[3].xyz[1] = 1.0f; vs[3].xyz[2] = 0.0f;
 
-	vs[0].st[0] = 0.0f; vs[0].st[1] = 0.0f;
-	vs[1].st[0] = 0.0f; vs[1].st[1] = tch;
-	vs[2].st[0] = tcw; vs[2].st[1] = 0.0f;
-	vs[3].st[0] = tcw; vs[3].st[1] = tch;
+	vs[0].st[0] = 0.0f; vs[0].st[1] = tch;
+	vs[1].st[0] = 0.0f; vs[1].st[1] = 0.0f;
+	vs[2].st[0] = tcw; vs[2].st[1] = tch;
+	vs[3].st[0] = tcw; vs[3].st[1] = 0.0f;
 
 	vertexCache.BindBuffer_VK(NULL);
     GL_EnableVertexAttribArray(offsetof(shaderProgram_t, attr_Vertex));
@@ -381,7 +376,6 @@ void RB_RenderStencilToColor_VK(bool comp)
 	esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
 	float vk_mvpMatrix[16];
 	R_VK_ClipSpaceZAndFlipY(vk_mvpMatrix, mvp);
-    esMatrixTranspose((ESMatrix *)mvp);
     GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), vk_mvpMatrix);
 
     GL_Uniform1i(SHADER_PARMS_ADDR(u_uniformParm, 0), comp);

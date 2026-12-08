@@ -972,26 +972,17 @@ void RB_ShowStencilBuffer(void)
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		if (r_showStencil.GetInteger() < 16) {
+		if (r_showStencil.GetInteger() < 1) {
 			return;
 		}
 
 		int comp = 0;
-#if !defined(__ANDROID__) // using shader
-		if(r_showStencil.GetInteger() == 16 || (r_showStencil.GetInteger() & 32))
-			comp |= 1;
-		if(r_showStencil.GetInteger() == 16 || (r_showStencil.GetInteger() & 64))
-			comp |= 2;
-		if(r_showStencil.GetInteger() == 16 || (r_showStencil.GetInteger() & 128))
-			comp |= 4;
-#else
 		if(r_showStencil.GetInteger() == 1 || (r_showStencil.GetInteger() & 2))
 			comp |= 1;
 		if(r_showStencil.GetInteger() == 1 || (r_showStencil.GetInteger() & 4))
 			comp |= 2;
 		if(r_showStencil.GetInteger() == 1 || (r_showStencil.GetInteger() & 8))
 			comp |= 4;
-#endif
 		RB_RenderStencilToColor_VK(comp);
 		return;
 	}

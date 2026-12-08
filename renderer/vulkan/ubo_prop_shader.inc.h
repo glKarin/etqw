@@ -83,12 +83,12 @@ UBO_VERTEX_PROC_END(simpleVertexTexcoord)
 
 
 UBO_FRAGMENT_PROC_BEGIN(stencilToColor)
-	UBO_INT_N_PROC(iuniformParm, 0);
+	UBO_INT_N_PROC(uniformParm, 0);
 UBO_FRAGMENT_PROC_END(stencilToColor)
 
 
 UBO_FRAGMENT_PROC_BEGIN(depthToColor)
-	UBO_INT_N_PROC(buniformParm, 0);
+	UBO_INT_N_PROC(uniformParm, 0);
 UBO_FRAGMENT_PROC_END(depthToColor)
 
 

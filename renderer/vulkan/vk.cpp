@@ -383,7 +383,7 @@ static int VK_EnumeratePhysicalDevices()
         vkEnumeratePhysicalDevices(vk_context.instance.instance, &num, pds);
         for (uint32_t i = 0; i < num; i++) {
         	vk_context.physicalDevices[i].physicalDevice = pds[i];
-            Sys_Printf("%2u: %p\n", i + 1, vk_context.physicalDevices[i]);
+            Sys_Printf("%2u: %p\n", i + 1, pds[i]);
             VK_GetPhysicalDeviceInfo(&vk_context.physicalDevices[i]);
         }
     	free(pds);
