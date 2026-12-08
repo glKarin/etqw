@@ -13,6 +13,8 @@
 #define GLSL_VERTEX_SHADER_BINARY_DATA_EXT ".vert.spv." GLSL_SHADER_BINARY_DATA_EXT
 #define GLSL_FRAGMENT_SHADER_BINARY_DATA_EXT ".frag.spv." GLSL_SHADER_BINARY_DATA_EXT
 
+#define VKGLSL_SPIRV_OPTIMIZATION r_vkOptimizeSPIRV.GetInteger()
+
 #undef snprintf
 #define snprintf idStr::snPrintf
 
@@ -74,7 +76,7 @@ void R_VK_CreateFragmentShader(VkPipelineShaderStageCreateInfo *createInfo, VkSh
 VkShaderModule R_CompileShader(const char *path, int stage, const char *marcos)
 {
 	uint8_t *data;
-	int shaderLength = VK_GLSL_LoadShaderFile(path, &data, stage, marcos);
+	int shaderLength = VK_GLSL_LoadShaderFile(path, &data, stage, VKGLSL_SPIRV_OPTIMIZATION, marcos);
 	if (shaderLength <= 0)
 		return VK_NULL_HANDLE;
 
@@ -516,11 +518,11 @@ static int RB_VK_LoadShaderProgram(
         // Create external GLSL shader with source
     	do
     	{
-    		vertexSpirvLength = VK_GLSL_LoadShaderData(vertexFullPath.c_str(), vertexShaderStr.c_str(), &vertexSpirv, SHADER_STAGE_VERTEX, macros);
+    		vertexSpirvLength = VK_GLSL_LoadShaderData(vertexFullPath.c_str(), vertexShaderStr.c_str(), &vertexSpirv, SST_VERTEX, VKGLSL_SPIRV_OPTIMIZATION, macros);
     		if (vertexSpirvLength <= 0)
     			break;
 
-    		fragmentSpirvLength = VK_GLSL_LoadShaderData(fragmentFullPath.c_str(), fragmentShaderStr.c_str(), &fragmentSpirv, SHADER_STAGE_FRAGMENT, macros);
+    		fragmentSpirvLength = VK_GLSL_LoadShaderData(fragmentFullPath.c_str(), fragmentShaderStr.c_str(), &fragmentSpirv, SST_FRAGMENT, VKGLSL_SPIRV_OPTIMIZATION, macros);
     		if (fragmentSpirvLength <= 0)
     			break;
 
@@ -576,11 +578,11 @@ static int RB_VK_LoadShaderProgram(
 	// Create built-in GLSL shader with source
 	do
 	{
-		vertexSpirvLength = VK_GLSL_LoadShaderData(vertexFullPath.c_str(), vs.c_str(), &vertexSpirv, SHADER_STAGE_VERTEX, macros);
+		vertexSpirvLength = VK_GLSL_LoadShaderData(vertexFullPath.c_str(), vs.c_str(), &vertexSpirv, SST_VERTEX, VKGLSL_SPIRV_OPTIMIZATION, macros);
 		if (vertexSpirvLength <= 0)
 			break;
 
-		fragmentSpirvLength = VK_GLSL_LoadShaderData(fragmentFullPath.c_str(), fs.c_str(), &fragmentSpirv, SHADER_STAGE_FRAGMENT, macros);
+		fragmentSpirvLength = VK_GLSL_LoadShaderData(fragmentFullPath.c_str(), fs.c_str(), &fragmentSpirv, SST_FRAGMENT, VKGLSL_SPIRV_OPTIMIZATION, macros);
 		if (fragmentSpirvLength <= 0)
 			break;
 

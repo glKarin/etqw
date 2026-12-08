@@ -1150,6 +1150,7 @@ ID_INLINE static void ImGui_RegisterVulkan(void)
     ImGui_RegisterCvar("r_vkUseDynamicRendering", "Using dynamic rendering", IGF_GROUP_VULKAN);
     ImGui_RegisterCvar("r_vkPhysicalDevice", "Force select physical device", IGF_GROUP_VULKAN);
     ImGui_RegisterCvar("r_vkShrinkStageBuffer", "Shrink staging buffer", IGF_GROUP_VULKAN);
+    ImGui_RegisterCvar("r_vkOptimizeSPIRV", "Enable SPIRV optimizer", IGF_GROUP_VULKAN);
     ImGui_RegisterCvar("harm_r_shaderProgramVKDir", "External Vulkan GLSL shader path", IGF_GROUP_VULKAN);
     ImGui_RegisterDivide(IGF_GROUP_VULKAN);
 

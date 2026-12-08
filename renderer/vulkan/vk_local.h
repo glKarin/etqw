@@ -55,6 +55,7 @@ extern idCVar r_vkSetDebugInfo;
 extern idCVar r_vkEnableValidationLayer;
 extern idCVar r_vkPhysicalDevice;
 extern idCVar r_vkUseDynamicRendering;
+extern idCVar r_vkOptimizeSPIRV;
 
 #if IDVK_CONTAINER_SIZE_CONFIG
 extern idCVar r_vkContextPipelineSize;

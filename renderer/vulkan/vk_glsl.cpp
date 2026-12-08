@@ -1,13 +1,18 @@
 #include "vk_glsl.h"
 
-#include "vk_container.h"
-#include "glslang/Public/ShaderLang.h"
-#include "glslang/Include/ResourceLimits.h"
-#include "SPIRV/GlslangToSpv.h"
-#include "SPIRV-Cross/spirv_cross.hpp"
-
 #include <algorithm>
 #include <map>
+
+#include <glslang/Public/ShaderLang.h>
+#include <glslang/Include/ResourceLimits.h>
+#include <SPIRV/GlslangToSpv.h>
+#include <SPIRV-Cross/spirv_cross.hpp>
+
+#ifdef _SPIRV_OPTIMIZER
+#include <spirv-tools/optimizer.hpp>
+#endif
+
+#include "vk_container.h"
 
 #define MAX_OSPATH 1024
 
@@ -31,7 +36,7 @@ static bool glslangInitialized = false;
  * @param data 返回字节数据
  * @return 文件长度
  */
-int VK_LoadFile(const char *path, uint8_t **data)
+int VK_GLSL_LoadFile(const char *path, uint8_t **data)
 {
     FILE *file = fopen(path, "rb");
     if(!file)
@@ -49,7 +54,7 @@ int VK_LoadFile(const char *path, uint8_t **data)
     return length;
 }
 
-int VK_SaveFile(const char *path, uint8_t *data, int length)
+int VK_GLSL_SaveFile(const char *path, uint8_t *data, int length)
 {
     FILE *file = fopen(path, "wb");
     if(!file)
@@ -61,7 +66,7 @@ int VK_SaveFile(const char *path, uint8_t *data, int length)
     return cur;
 }
 
-int VK_StrSplit(const char *str, char delim, char **tokens)
+static int VK_GLSL_StrSplit(const char *str, char delim, char **tokens)
 {
     if(!str || !str[0])
         return 0;
@@ -183,11 +188,11 @@ static char * VK_GLSL_ExpandMacros(const char *source, const char *macros)
         return NULL;
 
     char **list;
-    int n = VK_StrSplit(macros, ',', NULL);
+    int n = VK_GLSL_StrSplit(macros, ',', NULL);
     if(0 == n)
         return NULL;
     list = (char **)VKMALLOCT(sizeof(*list) * n, VK_GLSL_ExpandMacros);
-    VK_StrSplit(macros, ',', list);
+    VK_GLSL_StrSplit(macros, ',', list);
 
     char *str = VK_GLSL_InsertGlobalDefines(source, (const char **)list, n);
 
@@ -222,10 +227,10 @@ static void VK_SaveSpvShaderFile(const char *path, const uint32_t *data, int len
     strcat(tmp, ".spv");
 
     printf("Save spirv %s\n", tmp);
-    VK_SaveFile(tmp, (uint8_t *)data, length);
+    VK_GLSL_SaveFile(tmp, (uint8_t *)data, length);
 }
 
-int VK_GLSL_LoadShaderData(const char *path, const char *glslData, uint8_t **data, int stage, const char *marcos)
+int VK_GLSL_LoadShaderData(const char *path, const char *glslData, uint8_t **data, int stage, int opt, const char *marcos)
 {
 	int glslLength = (int)strlen(glslData);
 	if (glslLength <= 0)
@@ -247,7 +252,7 @@ int VK_GLSL_LoadShaderData(const char *path, const char *glslData, uint8_t **dat
 
 	//printf("|%s|\n", glslText);
 	uint32_t** data32 = (uint32_t**)data;
-	int res = VK_GLSL_CompileSPIRV(path, glslText, stage, data32);
+	int res = VK_GLSL_CompileSPIRV(path, glslText, stage, opt, data32);
 	VKFREE(glslText);
 #ifdef ID_VK_SAVE_SPV
 	if (res > 0)
@@ -258,10 +263,10 @@ int VK_GLSL_LoadShaderData(const char *path, const char *glslData, uint8_t **dat
 	return res;
 }
 
-int VK_GLSL_LoadShaderFile(const char *path, uint8_t **data, int stage, const char *marcos)
+int VK_GLSL_LoadShaderFile(const char *path, uint8_t **data, int stage, int opt, const char *marcos)
 {
     uint8_t *glslData = NULL;
-    int glslLength = VK_LoadFile(path, &glslData);
+    int glslLength = VK_GLSL_LoadFile(path, &glslData);
     if (glslLength <= 0)
         return glslLength;
 
@@ -282,7 +287,7 @@ int VK_GLSL_LoadShaderFile(const char *path, uint8_t **data, int stage, const ch
 
     //printf("|%s|\n", glslText);
     uint32_t** data32 = (uint32_t**)data;
-    int res = VK_GLSL_CompileSPIRV(path, glslText, stage, data32);
+    int res = VK_GLSL_CompileSPIRV(path, glslText, stage, opt, data32);
     VKFREE(glslText);
 #ifdef ID_VK_SAVE_SPV
     if (res > 0)
@@ -456,16 +461,51 @@ static void * VK_GLSL_AllocSource(int size)
 	return VKMALLOCT( size, VK_GLSL_AllocSource );
 }
 
-int VK_GLSL_CompileSPIRV( const char* filename, const char* dataGLSL, const int stage, uint32_t** spirvBuffer )
+#ifdef _SPIRV_OPTIMIZER
+static void VK_GLSL_OptimizerMessageConsumer(spv_message_level_t level, const char* src, const spv_position_t& pos, const char* msg)
+{
+	const char *levelStr;
+	switch (level)
+	{
+		case SPV_MSG_FATAL: levelStr = "Fatal"; break;
+		case SPV_MSG_INTERNAL_ERROR: levelStr = "Internal error"; break;
+		case SPV_MSG_ERROR: levelStr = "Error"; break;
+		case SPV_MSG_WARNING: levelStr = "Warning"; break;
+		case SPV_MSG_INFO: levelStr = "Info"; break;
+		case SPV_MSG_DEBUG: levelStr = "Debug"; break;
+		default: levelStr = ""; break;
+	}
+
+	printf("[SPIRV optimizer %s]: line %zd, column %zd, index %zd - %s\n", levelStr, pos.line, pos.column, pos.index, msg);
+}
+
+static bool VK_GLSL_OptimizeSPIRV(const std::vector<uint32_t>& inSpv, std::vector<uint32_t>& outSpv, spv_target_env env, int optArg)
+{
+	spvtools::Optimizer opt(env);
+	opt.SetMessageConsumer(VK_GLSL_OptimizerMessageConsumer);
+
+	if (optArg & SOL_PERFORMANCE)
+		opt.RegisterPerformancePasses(); // -O
+	if (optArg & SOL_SIZE)
+		opt.RegisterSizePasses(); // -Os
+
+	spvtools::OptimizerOptions opts;
+	opts.set_run_validator(true);
+
+	return opt.Run(inSpv.data(), inSpv.size(), &outSpv, opts);
+}
+#endif
+
+int VK_GLSL_CompileSPIRV( const char* filename, const char* dataGLSL, int stage, int opt, uint32_t** spirvBuffer )
 {
 	VK_GLSL_InitCompiler();
 
 	EShLanguage shaderType;
-	if( stage == SHADER_STAGE_VERTEX )
+	if( stage == SST_VERTEX )
 	{
 		shaderType = EShLangVertex;
 	}
-	else if( stage == SHADER_STAGE_COMPUTE )
+	else if( stage == SST_COMPUTE )
 	{
 		shaderType = EShLangCompute;
 	}
@@ -602,6 +642,8 @@ int VK_GLSL_CompileSPIRV( const char* filename, const char* dataGLSL, const int 
 
 		//*spirvBuffer = NULL;
 		//return 0;
+
+		return -1;
 	}
 
 	glslang::TProgram program;
@@ -622,6 +664,18 @@ int VK_GLSL_CompileSPIRV( const char* filename, const char* dataGLSL, const int 
 	glslang::SpvOptions			spvOptions;
 
 	glslang::GlslangToSpv( *program.getIntermediate( shaderType ), spirV, &logger, &spvOptions );
+
+#ifdef _SPIRV_OPTIMIZER
+	if (opt)
+	{
+		std::vector<unsigned int> spirVOpt;
+		if (VK_GLSL_OptimizeSPIRV(spirV, spirVOpt, SPV_ENV_VULKAN_1_0, opt))
+		{
+			printf("Optimize SPIRV: size: %zd -> %zd\n", spirV.size(), spirVOpt.size());
+			spirV.swap(spirVOpt);
+		}
+	}
+#endif
 
 	int32_t spirvLen = (int32_t)(spirV.size() * sizeof( unsigned int ));
 

@@ -157,6 +157,10 @@ option(SUPPORT_GLTF							"Support Khronos gltf/glb animation/static model"					
 option(SUPPORT_FBX							"Support Autodesk fbx animation/static model"								ON)
 option(ETC2_IMAGE							"Support ETC2 compression image"											OFF)
 option(VULKAN								"Support Vulkan backend"													ON)
+if(VULKAN)
+option(SPIRV_OPTIMIZER 						"Support SPIRV optimizer" 											ON)
+endif()
+
 #option(FLAC_SUPPORT							"Add FLAC sound support(don't support realtime decoding)"				OFF)
 
 # DOOM3 cores
@@ -224,6 +228,7 @@ set(ENABLE_ETC2 ${ETC2_IMAGE})
 if(VULKAN)
 	message(STATUS "Build Vulkan backend support")
 	include_directories(externlibs/include)
+	include_directories(externlibs/vulkan)
 	add_subdirectory(renderer/vulkan)
 	set(local_libs ${local_libs} ${VULKAN_DEP_LIBS})
 	add_definitions(-D_VULKAN)
@@ -1018,7 +1023,7 @@ set(src_renderer
 )
 if(VULKAN)
 	set(VK_LIST
-			externlibs/Volk/volk.c
+			externlibs/vulkan/Volk/volk.c
 			#externlibs/vma/vma.cpp
 			renderer/vulkan/vk.cpp
 			renderer/vulkan/vk_gl.cpp
