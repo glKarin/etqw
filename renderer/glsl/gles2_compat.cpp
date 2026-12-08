@@ -1285,7 +1285,7 @@ GLRB_API void glDrawPixels(GLint width, GLint height, GLenum format, GLenum data
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
     glLoadIdentity();
-    glOrtho(0, width, 0, height, -1, 1);
+    glOrtho(0, 1, 0, 1, -1, 1);
 
     float tcw, tch;
     glrbCreateDrawPixelsImage(width, height, (const GLubyte *)data, &tcw, &tch);
@@ -1299,13 +1299,13 @@ GLRB_API void glDrawPixels(GLint width, GLint height, GLenum format, GLenum data
 		glVertex2f(0.0f, 0.0f);
 
         glTexCoord2f(0.0f, tch);
-        glVertex2f(0.0f, height);
+        glVertex2f(0.0f, 1.0f);
 
         glTexCoord2f(tcw, 0.0f);
-        glVertex2f(width, 0.0f);
+        glVertex2f(1.0f, 0.0f);
 
 		glTexCoord2f(tcw, tch);
-		glVertex2f(width, height);
+		glVertex2f(1.0f, 1.0f);
 	}
     glEnd();
 
@@ -1610,17 +1610,15 @@ void RB_RenderDepthToColor(bool notPack = false)
     else
         tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
 
-    const float width = 1.0f;
-    const float height = 1.0f;
-    GLfloat vertexes[] = {
+    const GLfloat vertexes[] = {
             0.0f, 0.0f,
             0.0f, 0.0f,
             0.0f, tch,
-            0.0f, height,
+            0.0f, 1.0f,
             tcw, 0.0f,
-            width, 0.0f,
+            1.0f, 0.0f,
             tcw, tch,
-            width, height,
+            1.0f, 1.0f,
     };
 
     qglBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1633,7 +1631,6 @@ void RB_RenderDepthToColor(bool notPack = false)
     GLfloat	mvp[16];
     esMatrixLoadIdentity((ESMatrix *)mvp);
     esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
-    esMatrixTranspose((ESMatrix *)mvp);
     GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), mvp);
 
     GL_Uniform1i(SHADER_PARMS_ADDR(u_uniformParm, 0), int(notPack));
@@ -1677,17 +1674,15 @@ void RB_RenderStencilToColor(int comp = 0)
     else
         tch = (float)depthStencilRenderer.Height() / (float)depthStencilRenderer.UploadHeight();
 
-    const float width = 1.0f;
-    const float height = 1.0f;
-    GLfloat vertexes[] = {
+    const GLfloat vertexes[] = {
             0.0f, 0.0f,
             0.0f, 0.0f,
             0.0f, tch,
-            0.0f, height,
+            0.0f, 1.0f,
             tcw, 0.0f,
-            width, 0.0f,
+            1.0f, 0.0f,
             tcw, tch,
-            width, height,
+            1.0f, 1.0f,
     };
 
     qglBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1700,7 +1695,6 @@ void RB_RenderStencilToColor(int comp = 0)
     GLfloat	mvp[16];
     esMatrixLoadIdentity((ESMatrix *)mvp);
     esOrtho((ESMatrix *)mvp, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
-    esMatrixTranspose((ESMatrix *)mvp);
     GL_UniformMatrix4fv(SHADER_PARM_ADDR(modelViewProjectionMatrix), mvp);
 
     GL_Uniform1i(SHADER_PARMS_ADDR(u_uniformParm, 0), comp);
