@@ -1529,7 +1529,7 @@ static void VK_CreateRenderPass()
 /**
  * 创建同步栅栏
  */
-static void VK_CreateFence(VkFence *fence, bool signaled)
+static void VK_CreateFence(VKFence_t *fence, bool signaled)
 {
     VkResult result;
 
@@ -1538,8 +1538,10 @@ static void VK_CreateFence(VkFence *fence, bool signaled)
     fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fenceCreateInfo.flags = signaled ? VK_FENCE_CREATE_SIGNALED_BIT : 0; // 同步栅栏创建时为已发射状态
 
-    result = vkCreateFence(vk_context.device, &fenceCreateInfo, VKCONTEXT_ALLOCATOR, fence);
+    result = vkCreateFence(vk_context.device, &fenceCreateInfo, VKCONTEXT_ALLOCATOR, &fence->fence);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateFence");
+
+	fence->state = signaled ? FS_SIGNALED : FS_RESET;
 }
 
 /**
@@ -1554,14 +1556,35 @@ static void VK_CreateCommandBuffers(VKCommandPool_t *commandPool)
     allocateInfo.commandBufferCount = NUM_INFLIGHT_FRAME; // 命令缓冲区数量
     allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 
-    VkResult result = vkAllocateCommandBuffers(vk_context.device, &allocateInfo, commandPool->commandBuffers);
+	VkCommandBuffer commandBuffers[NUM_INFLIGHT_FRAME];
+    VkResult result = vkAllocateCommandBuffers(vk_context.device, &allocateInfo, commandBuffers);
     HANDLE_VK_ERROR_EXIT(result, "vkAllocateCommandBuffers");
+
+    for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
+    {
+    	commandPool->commandBuffers[i].commandBuffer = commandBuffers[i];
+    }
+}
+
+static VkSemaphore VK_CreateSemaphore()
+{
+	VkSemaphore semaphore;
+    VkResult result;
+
+    VkSemaphoreCreateInfo semaphoreCreateInfo;
+    VKZERO(semaphoreCreateInfo);
+	semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+
+	result = vkCreateSemaphore(vk_context.device, &semaphoreCreateInfo, VKCONTEXT_ALLOCATOR, &semaphore);
+	HANDLE_VK_ERROR_EXIT(result, "vkCreateSemaphore");
+	
+	return semaphore;
 }
 
 /**
  * 创建命令池
  */
-void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence)
+void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence, bool createSemaphore)
 {
     VkCommandPoolCreateInfo createInfo;
     VKZERO(createInfo);
@@ -1578,7 +1601,17 @@ void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, b
     {
         for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
         {
-            VK_CreateFence(&commandPool->fences[i], false);
+            VK_CreateFence(&commandPool->commandBuffers[i].fence, false);
+        }
+    }
+
+    if (createSemaphore)
+    {
+        for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
+        {
+            commandPool->commandBuffers[i].semaphore.wait = VK_CreateSemaphore();
+            commandPool->commandBuffers[i].semaphore.sign = VK_CreateSemaphore();
+            commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_NONE;
         }
     }
 }
@@ -1588,46 +1621,71 @@ void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, b
  */
 static void VK_CreateCommands()
 {
-    VK_CreateCommandPool(&vk_context.commandPool, CU_PRESENT, true, false);
+    VK_CreateCommandPool(&vk_context.commandPool, CU_PRESENT, true, false, false);
 }
 
 /**
- * 创建同步栅栏
+ * 创建全局渲染同步栅栏
  */
 static void VK_CreateFences()
 {
-    VkResult result;
-
-    VkFenceCreateInfo fenceCreateInfo;
-    VKZERO(fenceCreateInfo);
-	fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-	fenceCreateInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT; // 同步栅栏创建时为已发射状态
-
     for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
     {
-        result = vkCreateFence(vk_context.device, &fenceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.inFlightFences[i]);
-        HANDLE_VK_ERROR_EXIT(result, "vkCreateFence");
+    	VK_CreateFence(&vk_context.inFlightFences[i], true);
     }
 }
 
 /**
- * 创建信号量
+ * 创建全局渲染信号量
  */
 static void VK_CreateSemaphores()
 {
-    VkResult result;
-
-    VkSemaphoreCreateInfo semaphoreCreateInfo;
-    VKZERO(semaphoreCreateInfo);
-	semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-
 	for(int i = 0; i < NUM_INFLIGHT_FRAME; i++)
 	{
-		result = vkCreateSemaphore(vk_context.device, &semaphoreCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.imageAvailableSemaphores[i]);
-		HANDLE_VK_ERROR_EXIT(result, "semaphoreCreateInfo");
-		result = vkCreateSemaphore(vk_context.device, &semaphoreCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.renderFinishedSemaphores[i]);
-		HANDLE_VK_ERROR_EXIT(result, "semaphoreCreateInfo");
+		vk_context.imageAvailableSemaphores[i] = VK_CreateSemaphore();
+		vk_context.renderFinishedSemaphores[i] = VK_CreateSemaphore();
 	}
+}
+
+/**
+ * 触发信号量
+ */
+void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer)
+{
+	VkResult result;
+
+	VK_WaitIdle();
+
+	result = vkResetCommandBuffer(commandBuffer->commandBuffer, 0);
+	HANDLE_VK_ERROR_EXIT(result, "vkResetCommandBuffer");
+
+	VkCommandBufferBeginInfo commandBufferBeginInfo;
+	VKZERO(commandBufferBeginInfo);
+	commandBufferBeginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	commandBufferBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+	result = vkBeginCommandBuffer(commandBuffer->commandBuffer, &commandBufferBeginInfo);
+	HANDLE_VK_ERROR_EXIT(result, "vkBeginCommandBuffer");
+
+	result = vkEndCommandBuffer(commandBuffer->commandBuffer);
+	HANDLE_VK_ERROR_EXIT(result, "vkEndCommandBuffer");
+
+	VkSubmitInfo submitInfo;
+	VKZERO(submitInfo);
+	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	submitInfo.commandBufferCount = 1;
+	submitInfo.pCommandBuffers = &commandBuffer->commandBuffer;
+	submitInfo.signalSemaphoreCount = 1;
+	submitInfo.pSignalSemaphores = &commandBuffer->semaphore.wait;
+
+	assert(commandBuffer->fence.state == FS_RESET);
+	result = vkQueueSubmit(vk_context.graphicsQueue.queue, 1, &submitInfo, commandBuffer->fence.fence);
+	HANDLE_VK_ERROR_EXIT(result, "vkQueueSubmit");
+	commandBuffer->fence.state = FS_SIGNALED;
+
+	VK_WaitFence(&commandBuffer->fence);
+
+	VK_WaitIdle();
 }
 
 /**
@@ -1647,26 +1705,41 @@ static int VK_FindPhysicalDeviceMemoryType(const VKPhysicalDevice_t *physicalDev
     return -1;
 }
 
+/**
+ * 创建顶点缓冲区
+ */
 void VK_CreateVertexBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush)
 {
 	VK_CreateBuffer(ret, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, size, map, flush);
 }
 
+/**
+ * 创建索引缓冲区
+ */
 void VK_CreateIndexBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush)
 {
 	VK_CreateBuffer(ret, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, size, map, flush);
 }
 
+/**
+ * 创建Uniform缓冲区
+ */
 void VK_CreateUniformBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush)
 {
 	VK_CreateBuffer(ret, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, size, map, flush);
 }
 
+/**
+ * 创建传输源缓冲区(用于上传GPU)
+ */
 void VK_CreateTransferSrcBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush)
 {
 	VK_CreateBuffer(ret, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, size, map, flush);
 }
 
+/**
+ * 创建传输目标缓冲区(用于从GPU下载)
+ */
 void VK_CreateTransferDstBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush)
 {
     VK_CreateBuffer(ret, VK_BUFFER_USAGE_TRANSFER_DST_BIT, size, map, flush);
@@ -1676,9 +1749,9 @@ void VK_CreateTransferDstBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool f
  * 创建缓冲区
  * @param ret 缓冲区
  * @param usage 用途
- * @param bits 旗标
  * @param size 缓冲区大小
- * @param data 初始化数据
+ * @param map 是否允许映射到主机
+ * @param flush 是否允许自动从主机刷新
  */
 void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool flush)
 {
@@ -2414,6 +2487,34 @@ static void VK_BeginCommandBuffer()
     vk_context.inCommandRecording = true;
 }
 
+void VK_AddCommandSubmitSemaphore(VkSemaphore wait, VkSemaphore sign, VkPipelineStageFlags stage)
+{
+	VKLIST_ALLOC(VKSemaphorePair_t, vk_context.commandSubmitSemaphorePairs);
+	_vkc_value->wait = wait;
+	_vkc_value->sign = sign;
+	_vkc_value->stage = stage;
+}
+
+static int vk_FillCommandSubmitSemaphore(VkSemaphore waits[], VkSemaphore signs[], VkPipelineStageFlags stages[])
+{
+	int num = 0;
+	waits[num] = vk_context.currentFrameImageAvailableSemaphore;
+	signs[num] = vk_context.currentFrameRenderFinishedSemaphore;
+	stages[num] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	num++;
+
+	VKLIST_FOREACH(VKSemaphorePair_t, vk_context.commandSubmitSemaphorePairs, i)
+	{
+		waits[num] = vk_context.commandSubmitSemaphorePairs.list[i].wait;
+		signs[num] = vk_context.commandSubmitSemaphorePairs.list[i].sign;
+		stages[num] = vk_context.commandSubmitSemaphorePairs.list[i].stage;
+		num++;
+	}
+	
+	vk_context.commandSubmitSemaphorePairs.num = 0;
+	return num;
+}
+
 /**
  * 提交当前帧的命令
  */
@@ -2421,23 +2522,26 @@ static void VK_SubmitCommand()
 {
     VkResult result;
 
-    VkSemaphore *waitSemaphores = &vk_context.currentFrameImageAvailableSemaphore;
-    VkSemaphore *signalSemaphores = &vk_context.currentFrameRenderFinishedSemaphore;
-    VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
+    VkSemaphore waitSemaphores[10];
+    VkSemaphore signalSemaphores[10];
+    VkPipelineStageFlags waitStages[10];
+	int num = vk_FillCommandSubmitSemaphore(waitSemaphores, signalSemaphores, waitStages);
 
     VkSubmitInfo submitInfo;
     VKZERO(submitInfo);
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.pWaitDstStageMask = waitStages;
+    submitInfo.waitSemaphoreCount = num; // 等待的信号量数量
     submitInfo.pWaitSemaphores = waitSemaphores; // 等待交换链图像准备完成的信号量
-    submitInfo.waitSemaphoreCount = 1; // 等待的信号量数量
+    submitInfo.pWaitDstStageMask = waitStages;
+    submitInfo.signalSemaphoreCount = num; // 触发的信号量数量
     submitInfo.pSignalSemaphores = signalSemaphores; // 触发渲染命令提交完成的信号量
-    submitInfo.signalSemaphoreCount = 1; // 触发的信号量数量
     submitInfo.commandBufferCount = 1; // 提交的命令缓冲区数量
     submitInfo.pCommandBuffers = &vk_context.currentFrameCommandBuffer; // 提交的命令缓冲区
 
-    result = vkQueueSubmit(vk_context.graphicsQueue.queue, 1, &submitInfo, vk_context.currentFrameInFlightFence);
+	assert (vk_context.currentFrameInFlightFence.state == FS_RESET);
+    result = vkQueueSubmit(vk_context.graphicsQueue.queue, 1, &submitInfo, vk_context.currentFrameInFlightFence.fence);
     HANDLE_VK_ERROR_EXIT(result, "vkQueueSubmit");
+	vk_context.currentFrameInFlightFence.state = FS_SIGNALED;
 }
 
 /**
@@ -2967,15 +3071,26 @@ void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
  * 同步并且重置栅栏
  * @param fence 栅栏
  */
-void VK_WaitFence(VkFence fence)
+void VK_WaitFence(VKFence_t *fence)
 {
     VkResult result;
 
-    result = vkWaitForFences(vk_context.device, 1, &fence, VK_TRUE, UINT64_MAX);
-    HANDLE_VK_ERROR_EXIT(result, "vkWaitForFences");
+	if (VK_NULL_HANDLE != fence->fence)
+	{
+		if (fence->state == FS_SIGNALED)
+		{
+			result = vkWaitForFences(vk_context.device, 1, &fence->fence, VK_TRUE, UINT64_MAX);
+			HANDLE_VK_ERROR_EXIT(result, "vkWaitForFences");
+			fence->state = FS_WAIT;
+		}
 
-    result = vkResetFences(vk_context.device, 1, &fence);
-    HANDLE_VK_ERROR_EXIT(result, "vkResetFences");
+		if (fence->state == FS_WAIT)
+		{
+			result = vkResetFences(vk_context.device, 1, &fence->fence);
+			HANDLE_VK_ERROR_EXIT(result, "vkResetFences");
+			fence->state = FS_RESET;
+		}
+	}
 }
 
 /**
@@ -2983,7 +3098,7 @@ void VK_WaitFence(VkFence fence)
  */
 void VK_WaitFrameFence()
 {
-    VK_WaitFence(vk_context.currentFrameInFlightFence);
+    VK_WaitFence(&vk_context.currentFrameInFlightFence);
 }
 
 /**
@@ -3493,8 +3608,8 @@ void VK_DebugObjects()
     }
     for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
     {
-        SET_DEBUG_VNAME(COMMAND_BUFFER, commandPool.commandBuffers[i], "main::commandBuffer%d", i);
-        SET_DEBUG_VNAME(FENCE, inFlightFences[i], "main::fence%d", i);
+        SET_DEBUG_VNAME(COMMAND_BUFFER, commandPool.commandBuffers[i].commandBuffer, "main::commandBuffer%d", i);
+        SET_DEBUG_VNAME(FENCE, inFlightFences[i].fence, "main::fence%d", i);
         SET_DEBUG_VNAME(SEMAPHORE, imageAvailableSemaphores[i], "main::imageAvailableSemaphore%d", i);
         SET_DEBUG_VNAME(SEMAPHORE, renderFinishedSemaphores[i], "main::renderFinishedSemaphore%d", i);
     }
@@ -4290,6 +4405,15 @@ static void VK_DestroyFramebuffers()
 }
 
 /**
+ * 销毁栅栏
+ */
+static void VK_DestroyFence(VKFence_t *fence)
+{
+	if (VK_NULL_HANDLE != fence->fence)
+		vkDestroyFence(vk_context.device, fence->fence, VKCONTEXT_ALLOCATOR);
+}
+
+/**
  * 销毁命令池
  */
 static void VK_DestroyCommandPool(VKCommandPool_t *commandPool)
@@ -4297,10 +4421,9 @@ static void VK_DestroyCommandPool(VKCommandPool_t *commandPool)
     if (VK_NULL_HANDLE != commandPool->commandPool)
         vkDestroyCommandPool(vk_context.device, commandPool->commandPool, VKCONTEXT_ALLOCATOR);
 
-    for (int i = 0; i < COUNT_OF(commandPool->fences); i++)
+    for (int i = 0; i < COUNT_OF(commandPool->commandBuffers); i++)
     {
-        if (VK_NULL_HANDLE != commandPool->fences[i])
-            vkDestroyFence(vk_context.device, commandPool->fences[i], VKCONTEXT_ALLOCATOR);
+    	VK_DestroyFence(&commandPool->commandBuffers[i].fence);
     }
 }
 
@@ -4376,6 +4499,8 @@ static void VK_DestroySemaphores()
 			vk_context.renderFinishedSemaphores[i] = VK_NULL_HANDLE;
 		}
 	}
+
+    VKLIST_FREE(VKSemaphorePair_t, vk_context.commandSubmitSemaphorePairs);
 }
 
 /**
@@ -4383,13 +4508,9 @@ static void VK_DestroySemaphores()
  */
 static void VK_DestroyInFlightFences()
 {
-    VkFence fence;
-
 	for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
 	{
-		fence = vk_context.inFlightFences[i];
-		if (VK_NULL_HANDLE != fence)
-			vkDestroyFence(vk_context.device, fence, VKCONTEXT_ALLOCATOR);
+		VK_DestroyFence(&vk_context.inFlightFences[i]);
 	}
 }
 
@@ -5164,6 +5285,7 @@ void VK_Init()
     VKPTRLIST_INIT(VKRenderPass_t, vk_context.renderPasses, IDVK_RENDERPASS_INIT_SIZE, IDVK_RENDERPASS_GRANULARITY);
     VKPTRLIST_INIT(VKFramebuffer_t, vk_context.framebuffers, IDVK_FRAMEBUFFER_INIT_SIZE, IDVK_FRAMEBUFFER_GRANULARITY);
     VKPOOL2_INIT(VKQueryPool_t, vk_context.querys, IDVK_QUERYPOOL_INIT_SIZE, IDVK_QUERYPOOL_GRANULARITY, 0);
+    VKLIST_INIT(VKSemaphorePair_t, vk_context.commandSubmitSemaphorePairs, 1, 1);
 
     for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
     {

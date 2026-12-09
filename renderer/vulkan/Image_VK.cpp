@@ -1266,9 +1266,9 @@ void idImage::CopyFramebuffer_VK(int x, int y, int imageWidth, int imageHeight, 
 	int height = imageHeight; //vk_context.swapchain.height;
 	int size = width * height * 4;
 	VKBufferMap_t map;
-	R_VK_AllocStageReadBuffer(size, &map);
-	VK_CopyColorAttachmentImageToBuffer(map.buffer, x, y, width, height, map.offset, width, height, vk_buffer.stagingReadBuffer.currentStageCommandBuffer);
-	R_VK_EndStageReadBuffer();
+	R_VK_AllocStagingReadBuffer(size, &map);
+	VK_CopyColorAttachmentImageToBuffer(map.buffer, x, y, width, height, map.offset, width, height, vk_buffer.stagingReadBuffer.currentStagingCommandBuffer);
+	R_VK_EndStagingReadBuffer();
 	if (inRenderPass)
 	R_VK_BeginMainRenderPass();
 

@@ -50,7 +50,7 @@ extern bool USING_VULKAN;
 extern idCVar harm_r_renderBackend;
 extern idCVar r_vkUsePipelineCache;
 extern idCVar r_vkUseGlobalUniform;
-extern idCVar r_vkShrinkStageBuffer;
+extern idCVar r_vkShrinkStagingBuffer;
 extern idCVar r_vkSetDebugInfo;
 extern idCVar r_vkEnableValidationLayer;
 extern idCVar r_vkPhysicalDevice;

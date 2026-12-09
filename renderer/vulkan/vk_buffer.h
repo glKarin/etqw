@@ -1,14 +1,16 @@
 #ifndef _VULKAN_VKBUFFER_H
 #define _VULKAN_VKBUFFER_H
 
-#define currentStageWriteBuffer stagingUploadBuffer.buffers[vk_context.frameIndex]
-#define currentStageWriteCommandBuffer stagingUploadBuffer.commandPool->commandBuffers[vk_context.frameIndex]
+#define currentStagingWriteBuffer stagingUploadBuffer.buffers[vk_context.frameIndex]
+#define currentStagingWriteCommandBuffer stagingUploadBuffer.commandPool->commandBuffers[vk_context.frameIndex].commandBuffer
 
-#define currentStageReadBuffer stagingReadBuffer.buffers[vk_context.frameIndex]
-#define currentStageReadCommandBuffer stagingReadBuffer.commandPool->commandBuffers[vk_context.frameIndex]
+#define currentStagingReadBuffer stagingReadBuffer.buffers[vk_context.frameIndex]
+#define currentStagingReadCommandBuffer stagingReadBuffer.commandPool->commandBuffers[vk_context.frameIndex].commandBuffer
 
-#define currentStageBuffer buffers[vk_context.frameIndex]
-#define currentStageCommandBuffer commandPool->commandBuffers[vk_context.frameIndex]
+#define currentStagingBuffer buffers[vk_context.frameIndex]
+#define currentStagingCommandBuffer commandPool->commandBuffers[vk_context.frameIndex].commandBuffer
+#define currentStagingFence commandPool->commandBuffers[vk_context.frameIndex].fence
+#define currentStagingSemaphore commandPool->commandBuffers[vk_context.frameIndex].semaphore
 
 #define currentVertexBuffer vertexBuffers[vk_context.frameIndex]
 #define currentIndexBuffer indexBuffers[vk_context.frameIndex]
@@ -75,6 +77,7 @@ typedef struct VKStagingBufferQueue_s
 {
     VKBufferQueue_t blocks; // 缓冲区组
     bool recording; // 当前是否命令记录中, 为true则需要结束命令和提交命令
+	bool submitted; // 
 } VKStagingBufferQueue_t;
 
 /**
@@ -115,15 +118,15 @@ typedef struct VKBufferObject_s
     bool initialized; // 是否初始化
 } VKBufferObject_t;
 
-void R_VK_InitBuffer(void);
-void R_VK_ShutdownBuffer(void);
+void R_VK_InitBuffer();
+void R_VK_ShutdownBuffer();
 void R_VK_AllocBufferQueue(VKBufferQueue_t *cache, int size, VKBufferMap_t *map);
 void R_VK_VertexCacheBeginFrame();
 void R_VK_VertexCacheEndFrame();
-bool R_VK_AllocStageWriteBuffer(int size, VKBufferMap_t *map);
-bool R_VK_AllocStageReadBuffer(int size, VKBufferMap_t *map);
-void R_VK_BeginStageReadBuffer();
-void R_VK_EndStageReadBuffer();
+bool R_VK_AllocStagingWriteBuffer(int size, VKBufferMap_t *map);
+bool R_VK_AllocStagingReadBuffer(int size, VKBufferMap_t *map);
+void R_VK_BeginStagingReadBuffer();
+void R_VK_EndStagingReadBuffer(bool wait);
 void R_VK_ListBuffer(const idCmdArgs &args);
 
 extern VKBufferObject_t vk_buffer;

@@ -103,7 +103,7 @@ typedef int VKHandle_t;
 
 #define COUNT_OF(arr) (sizeof(arr) / sizeof(arr[0]))
 
-#define currentFrameCommandBuffer commandPool.commandBuffers[vk_context.frameIndex]
+#define currentFrameCommandBuffer commandPool.commandBuffers[vk_context.frameIndex].commandBuffer
 
 /**
  * 渲染通道阶段
@@ -252,13 +252,51 @@ typedef struct VKSwapchain_s
 } VKSwapchain_t;
 
 /**
+ * 栅栏状态
+ */
+typedef enum VKFenceState_e
+{
+	FS_RESET = 0, // 已重置
+	FS_SIGNALED, // 已触发
+	FS_WAIT, // 已等待
+} VKFenceState_t;
+
+/**
+ * 栅栏
+ */
+typedef struct VKFence_s
+{
+	VkFence fence; // 栅栏
+	int state; // 栅栏状态
+} VKFence_t;
+
+/**
+ * 信号量对
+ */
+typedef struct VKSemaphorePair_s
+{
+    VkSemaphore wait; // 等待信号量
+    VkSemaphore sign; // 触发信号量
+	VkPipelineStageFlags stage; // 等待阶段
+} VKSemaphorePair_t;
+
+/**
+ * Vulkan命令缓冲区
+ */
+typedef struct VKCommandBuffer_s
+{
+	VkCommandBuffer commandBuffer; // 命令缓冲区
+	VKFence_t fence; // 栅栏
+	VKSemaphorePair_t semaphore; // 信号量对
+} VKCommandBuffer_t;
+
+/**
  * Vulkan命令池
  */
 typedef struct VKCommandPool_s
 {
     VkCommandPool commandPool; // 命令池句柄
-    VkCommandBuffer commandBuffers[NUM_INFLIGHT_FRAME]; // 命令缓冲区
-	VkFence fences[NUM_INFLIGHT_FRAME];
+    VKCommandBuffer_t commandBuffers[NUM_INFLIGHT_FRAME]; // 命令缓冲区
 } VKCommandPool_t;
 
 /**
@@ -370,9 +408,12 @@ typedef struct VKContext_s
 	int renderPassStage; // 当前渲染通道阶段
 	VkSampleCountFlagBits multiSample; // 多采样数量
 	
+	VKLIST(VKSemaphorePair_t) commandSubmitSemaphorePairs;
+	VKLIST(VkSemaphore) commandSubmitSemaphores;
+
     VkSemaphore imageAvailableSemaphores[NUM_INFLIGHT_FRAME]; // 交换链回显图像同步的信号量
     VkSemaphore renderFinishedSemaphores[NUM_INFLIGHT_FRAME]; // 当前帧队列渲染完成同步的信号量
-    VkFence inFlightFences[NUM_INFLIGHT_FRAME]; // 飞行帧的CPU同步栅栏
+    VKFence_t inFlightFences[NUM_INFLIGHT_FRAME]; // 飞行帧的CPU同步栅栏
     VKQUEUE(VKDescriptorPool_t) descriptorPools[NUM_INFLIGHT_FRAME];
     //VKQUEUE(VKDescriptorPool_t) staticDescriptorPools[NUM_INFLIGHT_FRAME];
 
@@ -429,7 +470,7 @@ void VK_ClearSwapchainAttachments();
 void VK_ResetQueryPool(VKQueryPool_t *queryPool);
 void VK_CreatePipelineCache(const void *data, int size);
 int VK_GetPipelineCacheData(void **data);
-void VK_WaitFence(VkFence fence);
+void VK_WaitFence(VKFence_t *fence);
 void VK_WaitFrameFence();
 bool VK_IsExtensionSupported(const char *name);
 bool VK_IsInstanceExtensionSupported(const char *name);
@@ -437,6 +478,8 @@ void VK_WaitFrameIdle();
 VKRenderPass_t * VK_GetCurrentRenderPass();
 int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features);
 void VK_EnableDynamicRendering(bool on);
+void VK_AddCommandSubmitSemaphore(VkSemaphore wait, VkSemaphore sign, VkPipelineStageFlags stage);
+void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer);
 
 // debug
 void VK_SetObjectName(int objType, uint64_t handle, const char* name);
@@ -481,7 +524,7 @@ void VK_MoveBuffer(VKHandle_t a, VKHandle_t b);
 void VK_MoveImage(VKHandle_t a, VKHandle_t b);
 
 // Create
-void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence);
+void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence, bool createSemaphore);
 void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format, bool cubeMap, int layers, int mipmaps, int usage, int msaa, bool initToLayout);
 void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool flush);
 void VK_CreateVertexBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush);

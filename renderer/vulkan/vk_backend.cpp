@@ -1060,11 +1060,11 @@ void R_VK_Init()
 		return;
 
 	R_VK_InitBackend();
+	R_VK_DebugObjects();
 	R_VK_InitGlobalUBO();
 	R_VK_InitBuffer();
 	R_VK_LoadPipelineCache();
 	R_VK_InitQuery();
-	R_VK_DebugObjects();
 	R_VK_AddCommands();
 
 	vk_backend.initialized = true;
@@ -1124,12 +1124,12 @@ void R_VK_UploadBufferData(VKBuffer_t *dstBuffer, int size, const void *data, in
 	if(!data)
 		return;
 
-	VkCommandBuffer commandBuffer = vk_buffer.currentStageWriteCommandBuffer;
+	VkCommandBuffer commandBuffer = vk_buffer.currentStagingWriteCommandBuffer;
 	VKBufferMap_t map;
 
 	VKZERO(map);
-	R_VK_AllocStageWriteBuffer(size, &map);
-	//printf("BBB %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex, tyui++,size, tyu+=size, vk_buffer.stagingUploadBuffer.currentStageBuffer.blocks.num);
+	R_VK_AllocStagingWriteBuffer(size, &map);
+	//printf("BBB %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex, tyui++,size, tyu+=size, vk_buffer.stagingUploadBuffer.currentStagingBuffer.blocks.num);
 	//VK_WriteBuffer(map.buffer, data, map.offset, size, map.ptr);
 	memcpy(map.ptr, data, size);
 
@@ -1144,12 +1144,12 @@ void R_VK_UploadImageData(VKImage_t *image, int totalSize, const byte *totalData
 	if(!totalData)
 		return;
 
-	VkCommandBuffer commandBuffer = vk_buffer.currentStageWriteCommandBuffer;
+	VkCommandBuffer commandBuffer = vk_buffer.currentStagingWriteCommandBuffer;
 	VKBufferMap_t map;
 
 	VKZERO(map);
-	//printf("III %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex, tyui++, totalSize, tyu+=totalSize, vk_buffer.stagingUploadBuffer.currentStageBuffer.blocks.num);
-	R_VK_AllocStageWriteBuffer(totalSize, &map);
+	//printf("III %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex, tyui++, totalSize, tyu+=totalSize, vk_buffer.stagingUploadBuffer.currentStagingBuffer.blocks.num);
+	R_VK_AllocStagingWriteBuffer(totalSize, &map);
     //VK_WriteBuffer(map.buffer, totalData, map.offset, totalSize, map.ptr);
 	memcpy(map.ptr, totalData, totalSize);
 
@@ -1164,12 +1164,12 @@ void R_VK_UploadImageSubData(VKImage_t *image, int totalSize, const byte *totalD
 	if(!totalData)
 		return;
 
-	VkCommandBuffer commandBuffer = vk_buffer.currentStageWriteCommandBuffer;
+	VkCommandBuffer commandBuffer = vk_buffer.currentStagingWriteCommandBuffer;
 	VKBufferMap_t map;
 
 	VKZERO(map);
-	R_VK_AllocStageWriteBuffer(totalSize, &map);
-	//printf("JJJ %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex,totalSize, tyui++, tyu+=totalSize, vk_buffer.stagingUploadBuffer.currentStageBuffer.blocks.num);
+	R_VK_AllocStagingWriteBuffer(totalSize, &map);
+	//printf("JJJ %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex,totalSize, tyui++, tyu+=totalSize, vk_buffer.stagingUploadBuffer.currentStagingBuffer.blocks.num);
     //VK_WriteBuffer(map.buffer, totalData, map.offset, totalSize, map.ptr);
 	memcpy(map.ptr, totalData, totalSize);
 
@@ -2478,7 +2478,7 @@ void R_VK_ReCreateImage(VKHandle_t texnum)
  */
 void R_VK_SetObjectName(int objType, uint64_t handle, const char *name, ...)
 {
-	if (!r_vkSetDebugInfo.GetBool() || !glConfig.debugOutput)
+	if (!r_vkSetDebugInfo.GetBool()/* || !glConfig.debugOutput*/)
 		return;
 
 	if ((uint64_t)VK_NULL_HANDLE == handle)

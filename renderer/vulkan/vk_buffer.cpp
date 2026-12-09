@@ -387,7 +387,7 @@ static bool R_VK_FlushBufferQueue(VKBufferQueue_t *cache) {
 	}
 }
 
-void R_VK_InitBuffer(void)
+void R_VK_InitBuffer()
 {
 	if (vk_buffer.initialized)
 		return;
@@ -403,24 +403,28 @@ void R_VK_InitBuffer(void)
 
 	VKCommandPool_t *commandPool;
 	VKHandle_t handle = VK_AllocCommandPool(&commandPool);
-	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true);
+	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true, true);
 	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "stagingUploadBuffer::%d::commandPool", handle);
 	vk_buffer.stagingUploadBuffer.commandPool = commandPool;
 	for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
 	{
-		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i], "stagingUploadBuffer::%d::commandBuffer%d", handle, i);
-		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->fences[i], "stagingUploadBuffer::%d::fence%d", handle, i);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i].commandBuffer, "stagingUploadBuffer::%d::commandBuffer%d", handle, i);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "stagingUploadBuffer::%d::fence%d", handle, i);
+
+		commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
 		R_VK_InitBufferQueue(&vk_buffer.stagingUploadBuffer.buffers[i].blocks, BT_TRANSFER, 1, 1, IDVK_STAGING_WRITE_BUFFER_BLOCK_SIZE);
+
+		VK_SignalSemaphore(&commandPool->commandBuffers[i]);
 	}
 
 	handle = VK_AllocCommandPool(&commandPool);
-	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true);
+	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true, false);
 	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "stagingReadBuffer::%d::commandPool", handle);
 	vk_buffer.stagingReadBuffer.commandPool = commandPool;
 	for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
 	{
-		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i], "stagingReadBuffer::%d::commandBuffer%d", handle, i);
-		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->fences[i], "stagingReadBuffer::%d::fence%d", handle, i);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i].commandBuffer, "stagingReadBuffer::%d::commandBuffer%d", handle, i);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "stagingReadBuffer::%d::fence%d", handle, i);
 		R_VK_InitBufferQueue(&vk_buffer.stagingReadBuffer.buffers[i].blocks, BT_TRANSFER_DST, 1, 1, IDVK_STAGING_READ_BUFFER_BLOCK_SIZE);
 	}
 
@@ -458,7 +462,7 @@ static void R_VK_FreeStagingBuffer(VKStagingBuffer_t *sbuffer)
 	VKPTRZERO(sbuffer);
 }
 
-void R_VK_ShutdownBuffer(void)
+void R_VK_ShutdownBuffer()
 {
 	if (!vk_buffer.initialized)
 		return;
@@ -480,13 +484,25 @@ void R_VK_ShutdownBuffer(void)
 	vk_buffer.initialized = false;
 }
 
-static void R_VK_BeginStageCommandBuffer(VKStagingBuffer_t *sbuffer)
+static void R_VK_WaitStagingFence(VKStagingBuffer_t *sbuffer)
 {
-	VKStagingBufferQueue_t *queue = &sbuffer->currentStageBuffer;
+	VKStagingBufferQueue_t *queue = &sbuffer->currentStagingBuffer;
+	if(queue->submitted)
+	{
+		VK_WaitFence(&sbuffer->currentStagingFence);
+		queue->submitted = false;
+	}
+}
+
+static void R_VK_BeginStagingCommandBuffer(VKStagingBuffer_t *sbuffer)
+{
+	VKStagingBufferQueue_t *queue = &sbuffer->currentStagingBuffer;
 	if (!queue->recording)
 	{
 		VkResult result;
-		VkCommandBuffer commandBuffer = sbuffer->currentStageCommandBuffer;
+		VkCommandBuffer commandBuffer = sbuffer->currentStagingCommandBuffer;
+
+		R_VK_WaitStagingFence(sbuffer);
 
 		result = vkResetCommandBuffer(commandBuffer, 0);
 		HANDLE_VK_ERROR_EXIT(result, "vkResetCommandBuffer");
@@ -503,100 +519,113 @@ static void R_VK_BeginStageCommandBuffer(VKStagingBuffer_t *sbuffer)
 	}
 }
 
-static void R_VK_SubmitStageCommandBuffer(VKStagingBuffer_t *sbuffer)
+static void R_VK_SubmitStagingCommandBuffer(VKStagingBuffer_t *sbuffer)
 {
 	VkResult result;
 
-	VkCommandBuffer commandBuffer = sbuffer->currentStageCommandBuffer;
-	VKStagingBufferQueue_t *queue = &sbuffer->currentStageBuffer;
+	VkCommandBuffer commandBuffer = sbuffer->currentStagingCommandBuffer;
+	VKStagingBufferQueue_t *queue = &sbuffer->currentStagingBuffer;
 
 	bool needSubmit = false;
 	if (queue->recording)
 	{
 		needSubmit = R_VK_FlushBufferQueue(&queue->blocks);
 
-		vkEndCommandBuffer(commandBuffer);
+		result = vkEndCommandBuffer(commandBuffer);
+		HANDLE_VK_ERROR_EXIT(result, "vkEndCommandBuffer");
 		queue->recording = false;
 	}
 
 	if (needSubmit)
 	{
-		VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_VERTEX_INPUT_BIT};
 		VkSubmitInfo submitInfo;
 		VKZERO(submitInfo);
 		submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-		submitInfo.pWaitDstStageMask = waitStages;
 		submitInfo.commandBufferCount = 1;
 		submitInfo.pCommandBuffers = &commandBuffer;
 
-		//vkResetFences(vk_context.device, 1, &sbuffer->commandPool->fences[vk_context.frameIndex]);
-		result = vkQueueSubmit(vk_context.graphicsQueue.queue, 1, &submitInfo, sbuffer->commandPool->fences[vk_context.frameIndex]);
-		HANDLE_VK_ERROR_EXIT(result, "vkQueueSubmit");
+		if(sbuffer->currentStagingSemaphore.stage)
+		{
+			submitInfo.waitSemaphoreCount = 1; // 等待的信号量数量
+			submitInfo.pWaitSemaphores = &sbuffer->currentStagingSemaphore.wait; // 等待交换链图像准备完成的信号量
+			submitInfo.pWaitDstStageMask = &sbuffer->currentStagingSemaphore.stage;
+			submitInfo.signalSemaphoreCount = 1; // 触发的信号量数量
+			submitInfo.pSignalSemaphores = &sbuffer->currentStagingSemaphore.sign; // 触发渲染命令提交完成的信号量
 
-		VK_WaitFence(sbuffer->commandPool->fences[vk_context.frameIndex]);
+			VK_AddCommandSubmitSemaphore(sbuffer->currentStagingSemaphore.sign, sbuffer->currentStagingSemaphore.wait, sbuffer->currentStagingSemaphore.stage);
+		}
+
+		//vkResetFences(vk_context.device, 1, &sbuffer->commandPool->fences[vk_context.frameIndex]);
+		result = vkQueueSubmit(vk_context.graphicsQueue.queue, 1, &submitInfo, sbuffer->currentStagingFence.fence);
+		HANDLE_VK_ERROR_EXIT(result, "vkQueueSubmit");
+		sbuffer->currentStagingFence.state = FS_SIGNALED;
+
+		queue->submitted = true;
 
 		R_VK_ResetBufferQueue(&queue->blocks);
 	}
 }
 
-static bool R_VK_AllocStageBuffer(VKStagingBuffer_t *sbuffer, int size, VKBufferMap_t *map)
+static bool R_VK_AllocStagingBuffer(VKStagingBuffer_t *sbuffer, int size, VKBufferMap_t *map)
 {
-	VKStagingBufferQueue_t *queue = &sbuffer->currentStageBuffer;
+	VKStagingBufferQueue_t *queue = &sbuffer->currentStagingBuffer;
 
-	R_VK_BeginStageCommandBuffer(sbuffer);
+	R_VK_BeginStagingCommandBuffer(sbuffer);
 
 	R_VK_AllocBufferQueue(&queue->blocks, size, map);
 
 	return true;
 }
 
-bool R_VK_AllocStageWriteBuffer(int size, VKBufferMap_t *map)
+bool R_VK_AllocStagingWriteBuffer(int size, VKBufferMap_t *map)
 {
-	return R_VK_AllocStageBuffer(&vk_buffer.stagingUploadBuffer, size, map);
+	return R_VK_AllocStagingBuffer(&vk_buffer.stagingUploadBuffer, size, map);
 }
 
-bool R_VK_AllocStageReadBuffer(int size, VKBufferMap_t *map)
+bool R_VK_AllocStagingReadBuffer(int size, VKBufferMap_t *map)
 {
-	return R_VK_AllocStageBuffer(&vk_buffer.stagingReadBuffer, size, map);
+	return R_VK_AllocStagingBuffer(&vk_buffer.stagingReadBuffer, size, map);
 }
 
-static void R_VK_BeginStageBuffer(VKStagingBuffer_t *sbuffer)
+static void R_VK_BeginStagingBuffer(VKStagingBuffer_t *sbuffer)
 {
 #if 0
-	VKStagingBufferQueue_t *queue = &sbuffer->currentStageBuffer;
+	VKStagingBufferQueue_t *queue = &sbuffer->currentStagingBuffer;
 
 	R_VK_ResetBufferQueue(&queue->blocks);
 	queue->recording = false;
 #endif
 }
 
-static void R_VK_BeginStageBuffers()
+static void R_VK_BeginStagingBuffers()
 {
-	R_VK_BeginStageBuffer(&vk_buffer.stagingUploadBuffer);
-	R_VK_BeginStageBuffer(&vk_buffer.stagingReadBuffer);
+	R_VK_BeginStagingBuffer(&vk_buffer.stagingUploadBuffer);
+	R_VK_BeginStagingBuffer(&vk_buffer.stagingReadBuffer);
 }
 
-static void R_VK_EndStageBuffer(VKStagingBuffer_t *sbuffer)
+static void R_VK_EndStagingBuffer(VKStagingBuffer_t *sbuffer)
 {
-	R_VK_SubmitStageCommandBuffer(sbuffer);
-	if (r_vkShrinkStageBuffer.GetBool())
-		R_VK_ShrinkBufferQueue(&sbuffer->currentStageBuffer.blocks);
+	R_VK_SubmitStagingCommandBuffer(sbuffer);
+	if (r_vkShrinkStagingBuffer.GetBool())
+		R_VK_ShrinkBufferQueue(&sbuffer->currentStagingBuffer.blocks);
 }
 
-static void R_VK_EndStageBuffers()
+static void R_VK_EndStagingBuffers()
 {
-	R_VK_EndStageBuffer(&vk_buffer.stagingUploadBuffer);
-	R_VK_EndStageBuffer(&vk_buffer.stagingReadBuffer);
+	R_VK_EndStagingBuffer(&vk_buffer.stagingUploadBuffer);
+	R_VK_EndStagingBuffer(&vk_buffer.stagingReadBuffer);
 }
 
-void R_VK_EndStageReadBuffer()
+void R_VK_EndStagingReadBuffer(bool wait)
 {
-	R_VK_EndStageBuffer(&vk_buffer.stagingReadBuffer);
+	R_VK_EndStagingBuffer(&vk_buffer.stagingReadBuffer);
+	if(wait)
+		R_VK_WaitStagingFence(&vk_buffer.stagingReadBuffer);
 }
 
-void R_VK_BeginStageReadBuffer()
+void R_VK_BeginStagingReadBuffer()
 {
-	R_VK_BeginStageBuffer(&vk_buffer.stagingReadBuffer);
+	R_VK_BeginStagingBuffer(&vk_buffer.stagingReadBuffer);
 }
 
 void R_VK_VertexCacheBeginFrame()
@@ -606,7 +635,7 @@ void R_VK_VertexCacheBeginFrame()
 	R_VK_ResetBufferQueue(&vk_buffer.indexBuffers[vk_context.frameIndex]);
 	R_VK_ResetBufferQueue(&vk_buffer.uniformBuffers[vk_context.frameIndex]);
 
-	R_VK_BeginStageBuffers();
+	R_VK_BeginStagingBuffers();
 #endif
 }
 
@@ -619,20 +648,20 @@ void R_VK_VertexCacheEndFrame()
 	vk_buffer.counter.c_maxVertexAllocation = idMath::Max(vk_buffer.counter.c_maxVertexAllocation, vk_buffer.vertexBuffers[vk_context.frameIndex].usedMemory);
 	vk_buffer.counter.c_maxIndexAllocation = idMath::Max(vk_buffer.counter.c_maxIndexAllocation, vk_buffer.indexBuffers[vk_context.frameIndex].usedMemory);
 	vk_buffer.counter.c_maxUniformAllocation = idMath::Max(vk_buffer.counter.c_maxUniformAllocation, vk_buffer.uniformBuffers[vk_context.frameIndex].usedMemory);
-	vk_buffer.counter.c_maxWriteStagingAllocation = idMath::Max(vk_buffer.counter.c_maxWriteStagingAllocation, vk_buffer.currentStageWriteBuffer.blocks.usedMemory);
-	vk_buffer.counter.c_maxReadStagingAllocation = idMath::Max(vk_buffer.counter.c_maxReadStagingAllocation, vk_buffer.currentStageReadBuffer.blocks.usedMemory);
+	vk_buffer.counter.c_maxWriteStagingAllocation = idMath::Max(vk_buffer.counter.c_maxWriteStagingAllocation, vk_buffer.currentStagingWriteBuffer.blocks.usedMemory);
+	vk_buffer.counter.c_maxReadStagingAllocation = idMath::Max(vk_buffer.counter.c_maxReadStagingAllocation, vk_buffer.currentStagingReadBuffer.blocks.usedMemory);
 
 	R_VK_ResetBufferQueue(&vk_buffer.vertexBuffers[vk_context.frameIndex]);
 	R_VK_ResetBufferQueue(&vk_buffer.indexBuffers[vk_context.frameIndex]);
 	R_VK_ResetBufferQueue(&vk_buffer.uniformBuffers[vk_context.frameIndex]);
 
-	R_VK_EndStageBuffers();
+	R_VK_EndStagingBuffers();
 
 	vk_buffer.counter.c_maxVertexBlock = idMath::Max(vk_buffer.counter.c_maxVertexBlock, vk_buffer.vertexBuffers[vk_context.frameIndex].num);
 	vk_buffer.counter.c_maxIndexBlock = idMath::Max(vk_buffer.counter.c_maxIndexBlock, vk_buffer.indexBuffers[vk_context.frameIndex].num);
 	vk_buffer.counter.c_maxUniformBlock = idMath::Max(vk_buffer.counter.c_maxUniformBlock, vk_buffer.uniformBuffers[vk_context.frameIndex].num);
-	vk_buffer.counter.c_maxWriteStagingBlock = idMath::Max(vk_buffer.counter.c_maxWriteStagingBlock, vk_buffer.currentStageWriteBuffer.blocks.num);
-	vk_buffer.counter.c_maxReadStagingBlock = idMath::Max(vk_buffer.counter.c_maxReadStagingBlock, vk_buffer.currentStageReadBuffer.blocks.num);
+	vk_buffer.counter.c_maxWriteStagingBlock = idMath::Max(vk_buffer.counter.c_maxWriteStagingBlock, vk_buffer.currentStagingWriteBuffer.blocks.num);
+	vk_buffer.counter.c_maxReadStagingBlock = idMath::Max(vk_buffer.counter.c_maxReadStagingBlock, vk_buffer.currentStagingReadBuffer.blocks.num);
 }
 
 static void * R_VK_MapBufferQueue(VKBufferQueue_t *cache, VKBufferMap_t *map) {
