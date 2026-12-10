@@ -403,7 +403,7 @@ void R_VK_InitBuffer()
 
 	VKCommandPool_t *commandPool;
 	VKHandle_t handle = VK_AllocCommandPool(&commandPool);
-	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true, true);
+	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true, false);
 	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "stagingUploadBuffer::%d::commandPool", handle);
 	vk_buffer.stagingUploadBuffer.commandPool = commandPool;
 	for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
@@ -411,10 +411,10 @@ void R_VK_InitBuffer()
 		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i].commandBuffer, "stagingUploadBuffer::%d::commandBuffer%d", handle, i);
 		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "stagingUploadBuffer::%d::fence%d", handle, i);
 
-		commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+		//commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
 		R_VK_InitBufferQueue(&vk_buffer.stagingUploadBuffer.buffers[i].blocks, BT_TRANSFER, 1, 1, IDVK_STAGING_WRITE_BUFFER_BLOCK_SIZE);
 
-		VK_SignalSemaphore(&commandPool->commandBuffers[i]);
+		//VK_SignalSemaphore(&commandPool->commandBuffers[i]);
 	}
 
 	handle = VK_AllocCommandPool(&commandPool);

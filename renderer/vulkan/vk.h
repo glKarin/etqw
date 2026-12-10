@@ -24,37 +24,6 @@
 #define currentSwapchainImage swapchain.framebuffers[vk_context.swapchain.imageIndex].image
 #define currentSwapchainDepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].depthStencilImage
 
-typedef struct VKInitParm_s
-{
-    int windowWidth;
-    int windowHeight;
-    void *nativeWindow;
-    int sampleCount;
-} VKInitParm_t;
-
-typedef enum VKLayoutSet_s
-{
-	LS_UNIFORM = 0,
-	LS_SAMPLER,
-	LS_TOTAL,
-} VKLayoutSet_t;
-
-typedef enum VKLayoutBinding_s
-{
-	LB_VERTEX_UNIFORM = 0, // set = 0
-	LB_FRAGMENT_UNIFORM,
-	LB_SAMPLER_1 = 2, // set = 1
-	LB_SAMPLER_2,
-	LB_SAMPLER_3,
-	LB_SAMPLER_4,
-	LB_SAMPLER_5,
-	LB_SAMPLER_6,
-	LB_SAMPLER_7,
-	LB_SAMPLER_8,
-	LB_TOTAL,
-	LB_NUM_UNIFORM = 2,
-	LB_NUM_SAMPLER = 8,
-} VKLayoutBinding_t;
 
 #define VKBINDING_UBO_NUM LS_TOTAL // 着色器uniform最大绑定数
 
@@ -104,6 +73,48 @@ typedef int VKHandle_t;
 #define COUNT_OF(arr) (sizeof(arr) / sizeof(arr[0]))
 
 #define currentFrameCommandBuffer commandPool.commandBuffers[vk_context.frameIndex].commandBuffer
+#define currentFrameCommand commandPool.commandBuffers[vk_context.frameIndex]
+
+/**
+ * Vulkan上下文初始化参数
+ */
+typedef struct VKInitParm_s
+{
+	int windowWidth; // 窗口宽度
+	int windowHeight; // 窗口高度
+	void *nativeWindow; // 窗口本地句柄
+	int sampleCount; // 多采样数
+} VKInitParm_t;
+
+/**
+ * 描述符集类型(set = 0|1)
+ */
+typedef enum VKLayoutSet_s
+{
+	LS_UNIFORM = 0,
+	LS_SAMPLER,
+	LS_TOTAL,
+} VKLayoutSet_t;
+
+/**
+ * 描述符绑定类型(binding = )
+ */
+typedef enum VKLayoutBinding_s
+{
+	LB_VERTEX_UNIFORM = 0, // set = 0
+	LB_FRAGMENT_UNIFORM,
+	LB_SAMPLER_1 = 2, // set = 1
+	LB_SAMPLER_2,
+	LB_SAMPLER_3,
+	LB_SAMPLER_4,
+	LB_SAMPLER_5,
+	LB_SAMPLER_6,
+	LB_SAMPLER_7,
+	LB_SAMPLER_8,
+	LB_TOTAL,
+	LB_NUM_UNIFORM = 2,
+	LB_NUM_SAMPLER = 8,
+} VKLayoutBinding_t;
 
 /**
  * 渲染通道阶段
@@ -180,6 +191,7 @@ typedef struct VKBuffer_s
 #endif
     int size; // 缓冲区大小, 用来映射
 	int alignment; // 缓冲区对齐大小
+	VkBufferUsageFlags usage; // 缓冲区用途
 	bool map; // 是否可以映射
 	bool flush; // 是否自动刷新
 } VKBuffer_t;
@@ -204,7 +216,6 @@ typedef struct VKImage_s
 	int mipLevels; // 多重细节层数量
     int layers; // 层数
     int usage; // 用法
-    bool cubeMap; // 类型
 	int currentImageView; // 当前图像视图
 	VKImageAspect_t type; // 图像类型
 	int sampleCount;
@@ -213,6 +224,7 @@ typedef struct VKImage_s
 	VkImageLayout attachmentLayout;
 	VkImageLayout samplerLayout;
 	VkImageAspectFlags aspectFlags;
+    bool cubeMap; // 类型
 } VKImage_t;
 
 /**
@@ -393,7 +405,6 @@ typedef struct VKContext_s
 
     VKQueue_t graphicsQueue; // 图形队列
     VKQueue_t transferQueue; // 传输队列
-    VKQueue_t presentQueue; // 回显队列
 
     VKRenderPass_t renderPass; // 主渲染通道, 目标是交换链的帧缓冲区
     VKRenderPass_t loadRenderPass; // 主渲染通道, 目标是交换链的帧缓冲区(与renderPass兼容, 渲染管线可互用)
@@ -556,7 +567,7 @@ void * VK_MapBuffer(VKBuffer_t *buffer, int offset, int size);
 void VK_UnmapBuffer(VKBuffer_t *buffer);
 void VK_FlushBuffer(VKBuffer_t *buffer, int offset, int size);
 void VK_InvalidateBuffer(VKBuffer_t *buffer, int offset, int size);
-void VK_CopyBufferToBuffer(const VKBuffer_t *dstBuffer, const VKBuffer_t *buffer, int dstOffset, int offset, int size, VkCommandBuffer cmd);
+void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *buffer, int dstOffset, int offset, int size, VkCommandBuffer cmd);
 void VK_WriteBuffer(VKBuffer_t *buffer, const void *src, int offset, int size, void *ptr);
 void VK_ReadBuffer(VKBuffer_t *buffer, void *dst, int offset, int size, void *ptr);
 
