@@ -17,8 +17,8 @@ idCVar r_vkOptimizeSPIRV("r_vkOptimizeSPIRV", "1", CVAR_INTEGER | CVAR_RENDERER 
 #define VKCVAR_MEMORY_RANGE , 1, (float)INT_MAX
 
 // vk_context
-idCVar r_vkContextPipelineSize("r_vkContextPipelineSize", "64", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global pipeline list initialize size" VKCVAR_ELEMENT_RANGE);
-idCVar r_vkContextPipelineGranularity("r_vkContextPipelineGranularity", "64", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global pipeline list allocation granularity" VKCVAR_ELEMENT_RANGE);
+idCVar r_vkContextPipelineSize("r_vkContextPipelineSize", "128", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global pipeline list initialize size" VKCVAR_ELEMENT_RANGE);
+idCVar r_vkContextPipelineGranularity("r_vkContextPipelineGranularity", "128", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global pipeline list allocation granularity" VKCVAR_ELEMENT_RANGE);
 idCVar r_vkContextPipelineLayoutSize("r_vkContextPipelineLayoutSize", "64", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global pipeline layout list initialize size" VKCVAR_ELEMENT_RANGE);
 idCVar r_vkContextPipelineLayoutGranularity("r_vkContextPipelineLayoutGranularity", "64", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global pipeline layout list allocation granularity" VKCVAR_ELEMENT_RANGE);
 idCVar r_vkContextShaderSize("r_vkContextShaderSize", "128", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: global shader list initialize size" VKCVAR_ELEMENT_RANGE);

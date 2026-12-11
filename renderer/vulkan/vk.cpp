@@ -81,8 +81,8 @@
 #define currentSwapchainMSAAImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaImage
 #define currentSwapchainMSAADepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaDepthStencilImage
 
-#define currentFrameImageAvailableSemaphore imageAvailableSemaphores[vk_context.frameIndex]
-#define currentFrameRenderFinishedSemaphore renderFinishedSemaphores[vk_context.frameIndex]
+#define currentFrameImageAvailableSemaphore imageAvailableSemaphores[vk_context.frameImageIndex]
+#define currentFrameRenderFinishedSemaphore renderFinishedSemaphores[vk_context.frameImageIndex]
 #define currentFrameInFlightFence inFlightFences[vk_context.frameIndex]
 #define currentDescriptorPool descriptorPools[vk_context.frameIndex]
 //#define currentStaticDescriptorPool staticDescriptorPools[vk_context.frameIndex]
@@ -508,8 +508,10 @@ static void VK_CreateInstance()
     VKZERO(instanceCreateInfo);
     instanceCreateInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     instanceCreateInfo.pApplicationInfo = &applicationInfo; // 应用信息
+#if 0 // Device Layers have never worked since Vulkan 1.0 and only Instance Layers should be used instead.  The Vulkan spec states: enabledLayerCount must be 0
     instanceCreateInfo.ppEnabledLayerNames = usedValidationLayers; // 启用的验证层数组
     instanceCreateInfo.enabledLayerCount = usedValidationLayerCount; // 启用的验证层数量
+#endif
     instanceCreateInfo.ppEnabledExtensionNames = vk_context.instance.extensions; // 启用的扩展数据
     instanceCreateInfo.enabledExtensionCount = vk_context.instance.numExtensions; // 启用的扩展数量
 
@@ -1652,7 +1654,9 @@ static void VK_CreateFences()
  */
 static void VK_CreateSemaphores()
 {
-	for(int i = 0; i < NUM_INFLIGHT_FRAME; i++)
+	VKARRAY_ALLOC2(VkSemaphore, vk_context.imageAvailableSemaphores, vk_context.swapchain.numImages);
+	VKARRAY_ALLOC2(VkSemaphore, vk_context.renderFinishedSemaphores, vk_context.swapchain.numImages);
+	for(int i = 0; i < vk_context.swapchain.numImages; i++)
 	{
 		vk_context.imageAvailableSemaphores[i] = VK_CreateSemaphore();
 		vk_context.renderFinishedSemaphores[i] = VK_CreateSemaphore();
@@ -3253,7 +3257,7 @@ static void VK_ResetSwapchainImageLayout() {
 void VK_SwapBuffers()
 {
     vk_context.frameIndex = (vk_context.frameIndex + 1) % NUM_INFLIGHT_FRAME;
-    //return vk_context.frameIndex;
+    vk_context.frameImageIndex = (vk_context.frameImageIndex + 1) % vk_context.swapchain.numImages;
 }
 
 /**
@@ -3622,13 +3626,14 @@ void VK_DebugObjects()
             SET_DEBUG_VNAME(IMAGE, swapchain.framebuffers[i].msaaDepthStencilImage.image, "main::swapchain::MSAA_depthStencilImageView%d", i);
         if (VK_NULL_HANDLE != vk_context.swapchain.framebuffers[i].msaaDepthStencilImage.imageView)
             SET_DEBUG_VNAME(IMAGE_VIEW, swapchain.framebuffers[i].msaaDepthStencilImage.imageView, "main::swapchain::MSAA_depthStencilImage%d", i);
+
+        SET_DEBUG_VNAME(SEMAPHORE, imageAvailableSemaphores[i], "main::imageAvailableSemaphore%d", i);
+        SET_DEBUG_VNAME(SEMAPHORE, renderFinishedSemaphores[i], "main::renderFinishedSemaphore%d", i);
     }
     for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
     {
         SET_DEBUG_VNAME(COMMAND_BUFFER, commandPool.commandBuffers[i].commandBuffer, "main::commandBuffer%d", i);
         SET_DEBUG_VNAME(FENCE, inFlightFences[i].fence, "main::fence%d", i);
-        SET_DEBUG_VNAME(SEMAPHORE, imageAvailableSemaphores[i], "main::imageAvailableSemaphore%d", i);
-        SET_DEBUG_VNAME(SEMAPHORE, renderFinishedSemaphores[i], "main::renderFinishedSemaphore%d", i);
     }
 }
 
@@ -4526,7 +4531,7 @@ static void VK_DestroyDescriptors()
  */
 static void VK_DestroySemaphores()
 {
-	for(int i = 0; i < NUM_INFLIGHT_FRAME; i++)
+	for(int i = 0; i < vk_context.swapchain.numImages; i++)
 	{
 		if (VK_NULL_HANDLE != vk_context.imageAvailableSemaphores[i])
 		{
@@ -4539,6 +4544,9 @@ static void VK_DestroySemaphores()
 			vk_context.renderFinishedSemaphores[i] = VK_NULL_HANDLE;
 		}
 	}
+
+	VKFREE2(VkSemaphore, vk_context.imageAvailableSemaphores);
+	VKFREE2(VkSemaphore, vk_context.renderFinishedSemaphores);
 
     VKLIST_FREE(VKSemaphorePair_t, vk_context.commandSubmitSemaphorePairs);
 }
@@ -5410,12 +5418,12 @@ void VK_Destroy()
 	VK_DestroyPipelineCache();
 	// 销毁查询池
     VK_DestroyQueryPools();
+    // 销毁同步信号量
+    VK_DestroySemaphores();
     // 销毁交换链(完整)
     VK_DestroySwapchain(false);
     // 销毁渲染管线布局
     VK_DestroyRenderPass();
-    // 销毁同步信号量
-    VK_DestroySemaphores();
     // 销毁同步栅栏
     VK_DestroyInFlightFences();
     // 销毁渲染图层

@@ -34,6 +34,12 @@
 
 #define VKBLOCK_NUM(initSizeVal, sizeVal, granularityVal) (sizeVal > 0 ? ( sizeVal > initSizeVal ? (1 + ((sizeVal - initSizeVal) / granularityVal) + ((sizeVal - initSizeVal) % granularityVal) > 0 ? 1 : 0) : 1 ) : 0)
 
+#define VKFREE2(T, data) \
+	if(data) { \
+		VKFREE(data); \
+		data = NULL; \
+	} \
+
 // array
 #define VKARRAY(T) struct { \
 	T *list; \

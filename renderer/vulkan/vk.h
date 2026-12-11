@@ -410,6 +410,7 @@ typedef struct VKContext_s
     VKRenderPass_t loadRenderPass; // 主渲染通道, 目标是交换链的帧缓冲区(与renderPass兼容, 渲染管线可互用)
     VKSwapchain_t swapchain; // 交换链
     uint32_t frameIndex; // 当前帧索引
+	uint32_t frameImageIndex;
 
 	bool inCommandRecording; // 当前帧命令缓冲区是否正在记录
 	bool inRenderPass; // 当前帧渲染通道是否开始
@@ -422,8 +423,8 @@ typedef struct VKContext_s
 	VKLIST(VKSemaphorePair_t) commandSubmitSemaphorePairs;
 	VKLIST(VkSemaphore) commandSubmitSemaphores;
 
-    VkSemaphore imageAvailableSemaphores[NUM_INFLIGHT_FRAME]; // 交换链回显图像同步的信号量
-    VkSemaphore renderFinishedSemaphores[NUM_INFLIGHT_FRAME]; // 当前帧队列渲染完成同步的信号量
+    VkSemaphore *imageAvailableSemaphores; // [NUM_INFLIGHT_FRAME]; // 交换链回显图像同步的信号量
+    VkSemaphore *renderFinishedSemaphores; // [NUM_INFLIGHT_FRAME]; // 当前帧队列渲染完成同步的信号量
     VKFence_t inFlightFences[NUM_INFLIGHT_FRAME]; // 飞行帧的CPU同步栅栏
     VKQUEUE(VKDescriptorPool_t) descriptorPools[NUM_INFLIGHT_FRAME];
     //VKQUEUE(VKDescriptorPool_t) staticDescriptorPools[NUM_INFLIGHT_FRAME];
