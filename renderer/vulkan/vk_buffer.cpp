@@ -232,8 +232,9 @@ static void R_VK_ShrinkBufferQueue(VKBufferQueue_t *cache) {
 	if (cache->num > 1)
 	{
 		for (int i = 1; i < cache->num; i++) {
-			R_VK_FreeBufferBlock(&cache->list[i]);
-			R_VK_DestroyBuffer(cache->list[i].handle);
+const int handle = cache->list[i].handle;
+R_VK_FreeBufferBlock(&cache->list[i]);
+R_VK_DestroyBuffer(handle);
 		}
 		Sys_Printf("[Vulkan]: Shrink staging buffer %d blocks\n", cache->num - 1);
 		cache->num = 1;
