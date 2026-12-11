@@ -81,8 +81,8 @@
 #define currentSwapchainMSAAImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaImage
 #define currentSwapchainMSAADepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].msaaDepthStencilImage
 
-#define currentFrameImageAvailableSemaphore imageAvailableSemaphores[vk_context.frameImageIndex]
-#define currentFrameRenderFinishedSemaphore renderFinishedSemaphores[vk_context.frameImageIndex]
+#define currentFrameImageAvailableSemaphore imageAvailableSemaphores[vk_context.frameIndex] // 使用当前飞行帧索引访问
+#define currentFrameRenderFinishedSemaphore renderFinishedSemaphores[vk_context.swapchain.imageIndex] // 使用当前交换链图像索引访问
 #define currentFrameInFlightFence inFlightFences[vk_context.frameIndex]
 #define currentDescriptorPool descriptorPools[vk_context.frameIndex]
 //#define currentStaticDescriptorPool staticDescriptorPools[vk_context.frameIndex]
@@ -1660,11 +1660,14 @@ static void VK_CreateFences()
  */
 static void VK_CreateSemaphores()
 {
-	VKARRAY_ALLOC2(VkSemaphore, vk_context.imageAvailableSemaphores, vk_context.swapchain.numImages);
+	VKARRAY_ALLOC2(VkSemaphore, vk_context.imageAvailableSemaphores, NUM_INFLIGHT_FRAME);
 	VKARRAY_ALLOC2(VkSemaphore, vk_context.renderFinishedSemaphores, vk_context.swapchain.numImages);
-	for(int i = 0; i < vk_context.swapchain.numImages; i++)
+	for(int i = 0; i < NUM_INFLIGHT_FRAME; i++)
 	{
 		vk_context.imageAvailableSemaphores[i] = VK_CreateSemaphore();
+	}
+	for(int i = 0; i < vk_context.swapchain.numImages; i++)
+	{
 		vk_context.renderFinishedSemaphores[i] = VK_CreateSemaphore();
 	}
 }
@@ -3262,7 +3265,6 @@ static void VK_ResetSwapchainImageLayout() {
 void VK_SwapBuffers()
 {
     vk_context.frameIndex = (vk_context.frameIndex + 1) % NUM_INFLIGHT_FRAME;
-    vk_context.frameImageIndex = (vk_context.frameImageIndex + 1) % vk_context.swapchain.numImages;
 }
 
 /**
@@ -3632,11 +3634,11 @@ void VK_DebugObjects()
         if (VK_NULL_HANDLE != vk_context.swapchain.framebuffers[i].msaaDepthStencilImage.imageView)
             SET_DEBUG_VNAME(IMAGE_VIEW, swapchain.framebuffers[i].msaaDepthStencilImage.imageView, "main::swapchain::MSAA_depthStencilImage%d", i);
 
-        SET_DEBUG_VNAME(SEMAPHORE, imageAvailableSemaphores[i], "main::imageAvailableSemaphore%d", i);
         SET_DEBUG_VNAME(SEMAPHORE, renderFinishedSemaphores[i], "main::renderFinishedSemaphore%d", i);
     }
     for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
     {
+        SET_DEBUG_VNAME(SEMAPHORE, imageAvailableSemaphores[i], "main::imageAvailableSemaphore%d", i);
         SET_DEBUG_VNAME(COMMAND_BUFFER, commandPool.commandBuffers[i].commandBuffer, "main::commandBuffer%d", i);
         SET_DEBUG_VNAME(FENCE, inFlightFences[i].fence, "main::fence%d", i);
     }
@@ -4536,13 +4538,16 @@ static void VK_DestroyDescriptors()
  */
 static void VK_DestroySemaphores()
 {
-	for(int i = 0; i < vk_context.swapchain.numImages; i++)
+	for(int i = 0; i < NUM_INFLIGHT_FRAME; i++)
 	{
 		if (VK_NULL_HANDLE != vk_context.imageAvailableSemaphores[i])
 		{
 			vkDestroySemaphore(vk_context.device, vk_context.imageAvailableSemaphores[i], VKCONTEXT_ALLOCATOR);
 			vk_context.imageAvailableSemaphores[i] = VK_NULL_HANDLE;
 		}
+	}
+	for(int i = 0; i < vk_context.swapchain.numImages; i++)
+	{
 		if (VK_NULL_HANDLE != vk_context.renderFinishedSemaphores[i])
 		{
 			vkDestroySemaphore(vk_context.device, vk_context.renderFinishedSemaphores[i], VKCONTEXT_ALLOCATOR);
