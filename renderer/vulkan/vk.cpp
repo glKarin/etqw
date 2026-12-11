@@ -501,17 +501,15 @@ static void VK_CreateInstance()
 
     const char **usedValidationLayers = NULL;
     int usedValidationLayerCount = 0;
-    if (r_vkEnableValidationLayer.GetBool())
+    if (vk_initParms.enableValidationLayer)
         usedValidationLayerCount = VK_EnableValidationLayers(vk_context.instance.validationLayers, vk_context.instance.numValidationLayers, &usedValidationLayers);
 
     VkInstanceCreateInfo instanceCreateInfo;
     VKZERO(instanceCreateInfo);
     instanceCreateInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     instanceCreateInfo.pApplicationInfo = &applicationInfo; // 应用信息
-#if 0 // Device Layers have never worked since Vulkan 1.0 and only Instance Layers should be used instead.  The Vulkan spec states: enabledLayerCount must be 0
-    instanceCreateInfo.ppEnabledLayerNames = usedValidationLayers; // 启用的验证层数组
-    instanceCreateInfo.enabledLayerCount = usedValidationLayerCount; // 启用的验证层数量
-#endif
+	instanceCreateInfo.ppEnabledLayerNames = usedValidationLayers; // 启用的验证层数组
+	instanceCreateInfo.enabledLayerCount = usedValidationLayerCount; // 启用的验证层数量
     instanceCreateInfo.ppEnabledExtensionNames = vk_context.instance.extensions; // 启用的扩展数据
     instanceCreateInfo.enabledExtensionCount = vk_context.instance.numExtensions; // 启用的扩展数量
 
@@ -778,9 +776,9 @@ static void VK_ChoosePhysicalDevice()
 		}
     }
 
-	if(r_vkPhysicalDevice.GetInteger() >= 0 && r_vkPhysicalDevice.GetInteger() < vk_context.numPhysicalDevices)
+	if(vk_initParms.physicalDevice >= 0 && vk_initParms.physicalDevice < vk_context.numPhysicalDevices)
 	{
-		index = r_vkPhysicalDevice.GetInteger();
+		index = vk_initParms.physicalDevice;
 		Sys_Printf("Force choose physical device %d\n", index);
 	}
 	else
@@ -904,23 +902,29 @@ static bool VK_ChoosePresentMode(VkPresentModeKHR *ret)
         Sys_Printf("%2d: %s\n", i + 1, VK_EnumToName_VkPresentModeKHR(presentModes[i]));
     }
 
+	const VkPresentModeKHR preferred[] = {
+    	(VkPresentModeKHR)vk_initParms.presentMode,
+    	VK_PRESENT_MODE_MAILBOX_KHR,
+    	VK_PRESENT_MODE_FIFO_KHR,
+    	VK_PRESENT_MODE_IMMEDIATE_KHR,
+    };
+
+	int index = -1;
+
     for (int i = 0; i < numModes; i++)
     {
-        if (presentModes[i] == VK_PRESENT_MODE_MAILBOX_KHR)
-        {
-            found = i;
-            break;
-        }
-        if (presentModes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR)
-        {
-            found = i;
-            break;
-        }
-        if (presentModes[i] == VK_PRESENT_MODE_FIFO_KHR)
-        {
-            found = i;
-            break;
-        }
+    	int m;
+	    for (m = 0; m < COUNT_OF(preferred); m++) {
+		    if (presentModes[i] == preferred[m]) {
+			    break;
+		    }
+	    }
+    	if (m < COUNT_OF(preferred)) {
+    		if (index < 0 || m < index) {
+    			index = m;
+    			found = i;
+    		}
+    	}
     }
 
     *ret = presentModes[found];
@@ -1225,7 +1229,7 @@ static void VK_CreateDevice()
 
     const char **usedValidationLayers = NULL;
     int usedValidationLayerCount = 0;
-    if (r_vkEnableValidationLayer.GetBool())
+    if (vk_initParms.enableValidationLayer)
         usedValidationLayerCount = VK_EnableValidationLayers(vk_context.physicalDevice.validationLayers, vk_context.physicalDevice.numValidationLayers, &usedValidationLayers);
 
     VkPhysicalDeviceFeatures enabledFeatures;
@@ -1250,9 +1254,11 @@ static void VK_CreateDevice()
     VKZERO(deviceCreateInfo);
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     deviceCreateInfo.enabledExtensionCount = vk_context.physicalDevice.numExtensions; // 逻辑设备启用的扩展数量
-    deviceCreateInfo.ppEnabledExtensionNames = vk_context.physicalDevice.extensions; // 逻辑设备启用的扩展数组
-    deviceCreateInfo.enabledLayerCount = usedValidationLayerCount; // 逻辑设备启用的验证层数量
-    deviceCreateInfo.ppEnabledLayerNames = usedValidationLayers; // 逻辑设备启用的验证层数组
+	deviceCreateInfo.ppEnabledExtensionNames = vk_context.physicalDevice.extensions; // 逻辑设备启用的扩展数组
+	if (VKVERSION_ATLEAST(1, 0, 0)) {
+		deviceCreateInfo.enabledLayerCount = usedValidationLayerCount; // 逻辑设备启用的验证层数量
+		deviceCreateInfo.ppEnabledLayerNames = usedValidationLayers; // 逻辑设备启用的验证层数组
+	}
     deviceCreateInfo.queueCreateInfoCount = num; // 逻辑设备启用的队列数量
     deviceCreateInfo.pQueueCreateInfos = deviceQueueCreateInfos; // 逻辑设备启用的队列数组
     deviceCreateInfo.pEnabledFeatures = &enabledFeatures; // 启用的支持
@@ -2146,10 +2152,9 @@ void VK_BlitColorImage(VKImage_t *dstImage, const VKImage_t *srcImage)
 }
 
 /**
- * 复制缓冲区到纹理
- * @param buffer 缓冲区
+ * 复制缓冲区到缓冲区
  */
-void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *buffer, int dstOffset, int offset, int size, VkCommandBuffer cmd)
+void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, int dstOffset, int offset, int size, VkCommandBuffer cmd)
 {
 	IDVK_CHECK_RENDERPASS_IDLE();
 
@@ -2159,24 +2164,24 @@ void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *buffer, int 
 	bufferCopy.dstOffset = dstOffset;
 	bufferCopy.size = size;
 
-	vkCmdCopyBuffer(cmd, buffer->buffer, dstBuffer->buffer, 1, &bufferCopy);
-    
-    VkBufferMemoryBarrier bufferMemoryBarrier;
-    VKZERO(bufferMemoryBarrier);
-    bufferMemoryBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-    bufferMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    bufferMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    bufferMemoryBarrier.buffer = dstBuffer->buffer;
-    bufferMemoryBarrier.offset = dstOffset;
-    bufferMemoryBarrier.size = size;
-    bufferMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdCopyBuffer(cmd, srcBuffer->buffer, dstBuffer->buffer, 1, &bufferCopy);
+
+	VkBufferMemoryBarrier bufferMemoryBarrier;
+	VKZERO(bufferMemoryBarrier);
+	bufferMemoryBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	bufferMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bufferMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bufferMemoryBarrier.buffer = dstBuffer->buffer;
+	bufferMemoryBarrier.offset = dstOffset;
+	bufferMemoryBarrier.size = size;
+	bufferMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 	if(dstBuffer->usage == VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT)
 		bufferMemoryBarrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
 	else
 		bufferMemoryBarrier.dstAccessMask = VK_ACCESS_INDEX_READ_BIT;
-    //bufferMemoryBarrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+	//bufferMemoryBarrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
 
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, NULL, 1, &bufferMemoryBarrier, 0, NULL);
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, NULL, 1, &bufferMemoryBarrier, 0, NULL);
 }
 
 
@@ -3591,7 +3596,7 @@ void VK_SetObjectName(int objType, uint64_t handle, const char* name)
     createInfo.pObjectName = name;
     vkSetDebugUtilsObjectNameEXT(vk_context.device, &createInfo);
 
-    if (r_vkSetDebugInfo.GetInteger() > 1)
+    if (vk_initParms.setDebugInfoName > 1)
         Sys_Printf("Vulkan object %s %s: 0x%llx\n", VK_EnumToName_VkObjectType((VkObjectType)objType), name, (unsigned long long)handle);
 }
 

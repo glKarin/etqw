@@ -29,6 +29,8 @@
 
 #define VKBINDING_MAX_TRXTURE_UNITS LB_NUM_SAMPLER // 最大使用纹理数
 
+#define VKVERSION_ATLEAST(major, minor, patch) (VK_MAKE_VERSION(major, minor, patch) >= vk_context.physicalDevice.properties.apiVersion)
+
 typedef int VKHandle_t;
 #define VKHANDLE_INVALID (-1)
 
@@ -84,6 +86,10 @@ typedef struct VKInitParm_s
 	int windowHeight; // 窗口高度
 	void *nativeWindow; // 窗口本地句柄
 	int sampleCount; // 多采样数
+	int enableValidationLayer;
+	int physicalDevice;
+	int setDebugInfoName;
+	int presentMode;
 } VKInitParm_t;
 
 /**

@@ -1029,6 +1029,10 @@ bool VKimp_Init(glimpParms_t a)
 	initParm.windowHeight = screen_height;
 	initParm.nativeWindow = Sys_GetWindowNativeID();
 	initParm.sampleCount = multisamples;
+	initParm.enableValidationLayer = r_vkEnableValidationLayer.GetBool();
+	initParm.physicalDevice = r_vkPhysicalDevice.GetInteger();
+	initParm.setDebugInfoName = r_vkSetDebugInfo.GetInteger();
+    initParm.presentMode = r_swapInterval.GetInteger() > 0 ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
     VK_SetInitParm(&initParm);
     VK_Init();
     R_VK_Init();
