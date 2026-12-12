@@ -93,7 +93,7 @@ static uint32_t VK_FreeList(VKMemoryAllocator_t *ma, void *ptr, VKMemoryBlock_t 
         }
     }
 
-    //assert(0);
+    //VKASSERT(0);
     return 0;
 }
 

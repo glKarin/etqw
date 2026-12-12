@@ -1033,6 +1033,7 @@ bool VKimp_Init(glimpParms_t a)
 	initParm.physicalDevice = r_vkPhysicalDevice.GetInteger();
 	initParm.setDebugInfoName = r_vkSetDebugInfo.GetInteger();
     initParm.presentMode = r_swapInterval.GetInteger() > 0 ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
+    initParm.separateTransferQueue = r_vkUseSeparateTransferQueue.GetInteger();
     VK_SetInitParm(&initParm);
     VK_Init();
     R_VK_Init();

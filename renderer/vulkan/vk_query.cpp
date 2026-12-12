@@ -46,14 +46,14 @@ void R_VK_ResetQuery(void)
 
 void R_VK_BeginQuery(bool count)
 {
-    assert(vk_backend.currentQueryResult.num < vk_backend.currentQueryPool->numQuery);
+    VKASSERT(vk_backend.currentQueryResult.num < vk_backend.currentQueryPool->numQuery);
 
     VK_BeginQuery(vk_backend.currentQueryPool, vk_backend.currentQueryResult.num, count);
 }
 
 void R_VK_EndQuery(void)
 {
-    assert(vk_backend.currentQueryResult.num < vk_backend.currentQueryPool->numQuery);
+    VKASSERT(vk_backend.currentQueryResult.num < vk_backend.currentQueryPool->numQuery);
 
     VK_EndQuery(vk_backend.currentQueryPool, vk_backend.currentQueryResult.num);
     vk_backend.currentQueryResult.num++;

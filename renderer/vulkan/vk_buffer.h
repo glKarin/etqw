@@ -2,13 +2,15 @@
 #define _VULKAN_VKBUFFER_H
 
 #define currentStagingWriteBuffer stagingUploadBuffer.buffers[vk_context.frameIndex]
-#define currentStagingWriteCommandBuffer stagingUploadBuffer.commandPool->commandBuffers[vk_context.frameIndex].commandBuffer
+#define currentStagingWriteCommand stagingUploadBuffer.commandPool->commandBuffers[vk_context.frameIndex]
+#define currentStagingWriteCommandBuffer currentStagingWriteCommand.commandBuffer
 
 #define currentStagingReadBuffer stagingReadBuffer.buffers[vk_context.frameIndex]
 #define currentStagingReadCommandBuffer stagingReadBuffer.commandPool->commandBuffers[vk_context.frameIndex].commandBuffer
 
 #define currentStagingBuffer buffers[vk_context.frameIndex]
 #define currentStagingCommandBuffer commandPool->commandBuffers[vk_context.frameIndex].commandBuffer
+#define currentStagingCommand commandPool->commandBuffers[vk_context.frameIndex]
 #define currentStagingFence commandPool->commandBuffers[vk_context.frameIndex].fence
 #define currentStagingSemaphore commandPool->commandBuffers[vk_context.frameIndex].semaphore
 

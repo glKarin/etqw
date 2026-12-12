@@ -106,16 +106,16 @@ static void R_VK_SavePipelineCache(void)
  */
 void R_VK_Uniform1f(int location, float value)
 {
-	assert(location >= 0);
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 4 );
+	VKASSERT(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 4 );
 	*GLOBAL_UBO_PTR_FLOAT(location) = value;
 	GLOBAL_UBO_STATE_MOD(location);
 }
 
 void R_VK_Uniform4f(int location, float x, float y, float z, float w)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	float *ptr = GLOBAL_UBO_PTR_FLOAT(location);
 	ptr[0] = x;
 	ptr[1] = y;
@@ -126,56 +126,56 @@ void R_VK_Uniform4f(int location, float x, float y, float z, float w)
 
 void R_VK_Uniform4fv(int location, const vec4 arr)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	VEC4CPY(GLOBAL_UBO_PTR_FLOAT(location), arr);
 	GLOBAL_UBO_STATE_MOD(location);
 }
 
 void R_VK_UniformMatrix4fv(int location, const mat4 mat)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 64 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 64 );
+	VKASSERT(location >= 0);
 	MAT4CPY(GLOBAL_UBO_PTR(location), mat);
 	GLOBAL_UBO_STATE_MOD(location);
 }
 
 void R_VK_UniformMatrix4fv(int location, const float mat[4][4])
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 64 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 64 );
+	VKASSERT(location >= 0);
 	MAT4CPY(GLOBAL_UBO_PTR(location), mat);
 	GLOBAL_UBO_STATE_MOD(location);
 }
 
 void R_VK_Uniform1i(int location, int value)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 4 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 4 );
+	VKASSERT(location >= 0);
 	*GLOBAL_UBO_PTR_INT(location) = value;
 	GLOBAL_UBO_STATE_MOD(location);
 }
 
 void R_VK_Uniform2fv(int location, const vec2 arr)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	VEC2CPY(GLOBAL_UBO_PTR_FLOAT(location), arr);
 	GLOBAL_UBO_STATE_MOD(location);
 }
 
 void R_VK_Uniform3fv(int location, const vec3 arr)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	VEC3CPY(GLOBAL_UBO_PTR_FLOAT(location), arr);
 	GLOBAL_UBO_STATE_MOD(location);
 }
 
 void R_VK_UniformMatrix4fv(int location, const mat4 mat, int n)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 64*n );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 64*n );
+	VKASSERT(location >= 0);
 	memcpy(GLOBAL_UBO_PTR(location), mat, sizeof(float) * 16 * n);
 	GLOBAL_UBO_STATE_MOD(location);
 }
@@ -205,8 +205,8 @@ void R_VK_UniformMatrix4fv(int location, const mat4 mat, int n)
  */
 void R_VK_ProgramUniform1f(int location, float value)
 {
-	assert(location >= 0);
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 4 );
+	VKASSERT(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 4 );
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -228,8 +228,8 @@ void R_VK_ProgramUniform1f(int location, float value)
 
 void R_VK_ProgramUniform4f(int location, float x, float y, float z, float w)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	float *ptr;
 	int loc;
 	if(vk_backend.currentProgram)
@@ -260,8 +260,8 @@ void R_VK_ProgramUniform4f(int location, float x, float y, float z, float w)
 
 void R_VK_ProgramUniform4fv(int location, const vec4 arr)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -283,8 +283,8 @@ void R_VK_ProgramUniform4fv(int location, const vec4 arr)
 
 void R_VK_ProgramUniformMatrix4fv(int location, const mat4 mat)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 64 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 64 );
+	VKASSERT(location >= 0);
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -306,8 +306,8 @@ void R_VK_ProgramUniformMatrix4fv(int location, const mat4 mat)
 
 void R_VK_ProgramUniformMatrix4fv(int location, const float mat[4][4])
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 64 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 64 );
+	VKASSERT(location >= 0);
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -329,8 +329,8 @@ void R_VK_ProgramUniformMatrix4fv(int location, const float mat[4][4])
 
 void R_VK_ProgramUniform1i(int location, int value)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 4 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 4 );
+	VKASSERT(location >= 0);
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -352,8 +352,8 @@ void R_VK_ProgramUniform1i(int location, int value)
 
 void R_VK_ProgramUniform2fv(int location, const vec2 arr)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -375,8 +375,8 @@ void R_VK_ProgramUniform2fv(int location, const vec2 arr)
 
 void R_VK_ProgramUniform3fv(int location, const vec3 arr)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 16 );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 16 );
+	VKASSERT(location >= 0);
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -398,8 +398,8 @@ void R_VK_ProgramUniform3fv(int location, const vec3 arr)
 
 void R_VK_ProgramUniformMatrix4fv(int location, const mat4 mat, int n)
 {
-	assert(sizeof(VKGlobalUniformObject_t) >= location + 64*n );
-	assert(location >= 0);
+	VKASSERT(sizeof(VKGlobalUniformObject_t) >= location + 64*n );
+	VKASSERT(location >= 0);
 	int loc;
 	if(vk_backend.currentProgram)
 	{
@@ -544,7 +544,7 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
 {
 	VkResult result;
 
-	assert(VKDYNAMIC_RENDERING_ENABLED || VK_NULL_HANDLE != program->currentState.renderPass);
+	VKASSERT(VKDYNAMIC_RENDERING_ENABLED || VK_NULL_HANDLE != program->currentState.renderPass);
 
 	const VkRenderPass pipelineRenderPass = VKDYNAMIC_RENDERING_ENABLED ? VK_NULL_HANDLE : program->currentState.renderPass;
 	const int colorAttachmentCount = vk_backend.currentRenderPass->colorAttachments;
@@ -771,7 +771,7 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
 	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline->pipeline, "pipeline::%d::%s", handle, program->name);
 
 	const char *stStr = R_VK_StateStr(program->currentState);
-	Sys_Printf("Create new pipeline: %s, state=0x%llx|%llx = %s\n", program->name, (unsigned long long)program->currentState.st1, (unsigned long long)program->currentState.st2, stStr);
+	Sys_Printf("[Vulkan] Create new pipeline: %s, state=0x%llx|%llx = %s\n", program->name, (unsigned long long)program->currentState.st1, (unsigned long long)program->currentState.st2, stStr);
 }
 
 /**
@@ -828,7 +828,7 @@ static void R_VK_SyncPipelineState()
 {
 	ASSERT_PROGRAM;
 
-	assert((VKDYNAMIC_RENDERING_ENABLED) || VK_NULL_HANDLE != vk_backend.state.renderPass);
+	VKASSERT((VKDYNAMIC_RENDERING_ENABLED) || VK_NULL_HANDLE != vk_backend.state.renderPass);
 
 	if (GLOBAL_ST_EQUALS(vk_backend.currentProgram->currentState, vk_backend.state) && vk_backend.currentPipeline && vk_backend.currentProgram->pipeline == vk_backend.currentPipeline) {
 		return;
@@ -1038,6 +1038,26 @@ static void R_VK_InitBackend()
 
 	R_VK_GetRenderPass(RST_MAIN_CLEAR);
 	R_VK_GetRenderPass(RST_MAIN_LOAD);
+
+	if(IDVK_TRANSFER_QUEUE_STANDALONE)
+	{
+		VKCommandPool_t *commandPool;
+		VKHandle_t handle = VK_AllocCommandPool(&commandPool);
+		VK_CreateCommandPool(commandPool, CU_PRESENT, true, true, SEMT_ALL);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "graphicsQueueFamily::%d::commandPool", handle);
+
+		for (int i = 0; i < NUM_INFLIGHT_FRAME; i++) {
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i].commandBuffer, "graphicsQueueFamily::%d::commandBuffer%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "graphicsQueueFamily::%d::fence%d", handle, i);
+
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_WAIT], "graphicsQueueFamily::%d::wait_semaphore%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_SIGNAL], "graphicsQueueFamily::%d::signal_semaphore%d", handle, i);
+
+			commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+			VK_SignalSemaphore(&commandPool->commandBuffers[i], SEMT_WAIT);
+		}
+		vk_backend.graphicsQueueFamilyCmd = commandPool;
+	}
 }
 
 /**
@@ -1115,6 +1135,110 @@ void R_VK_Shutdown()
 #endif
 }
 
+static void R_VK_BeginGraphicsQueueFamilyCommandBuffer() {
+	if (vk_backend.currentGraphicsQueueFamilyCommand.state == CBS_RECORDING)
+		return;
+
+	VK_WaitFence(&vk_backend.currentGraphicsQueueFamilyCommand.fence);
+	VK_BeginCommandBuffer(&vk_backend.currentGraphicsQueueFamilyCommand, true);
+}
+
+static void R_VK_EndGraphicsQueueFamilyCommandBuffer() {
+	if (IDVK_TRANSFER_QUEUE_GRAPHICS)
+		return;
+
+	if (vk_backend.currentGraphicsQueueFamilyCommand.state != CBS_RECORDING)
+		return;
+
+	VK_EndCommandBuffer(&vk_backend.currentGraphicsQueueFamilyCommand);
+
+	VK_QueueSubmit(&vk_context.graphicsQueue, &vk_backend.currentGraphicsQueueFamilyCommand,
+		1, &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.semaphores[SEMT_WAIT], &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.stage,
+		1, &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.semaphores[SEMT_SIGNAL],
+		&vk_backend.currentGraphicsQueueFamilyCommand.fence);
+}
+
+/**
+ * 将图像队列族索引由图形队列族变为传输队列族
+ */
+static void R_VK_ImageToTransferQueue(VKImage_t *image)
+{
+	if(VKQUEUE_FAMILY_IS_UNDEFINED(image->queueFamilyIndex))
+	{
+		image->queueFamilyIndex = vk_context.transferQueueFamilyIndex;
+		if (image->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+			VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_HOST, vk_buffer.currentStagingWriteCommandBuffer);
+		}
+	}
+	else if(VKQUEUE_FAMILY_IS_GRAPHICS(image->queueFamilyIndex))
+	{
+		R_VK_BeginGraphicsQueueFamilyCommandBuffer();
+		VK_MoveImageQueueFamily(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, image->queueFamilyIndex, vk_context.transferQueueFamilyIndex, 0, vk_backend.currentGraphicsQueueFamilyCommandBuffer, vk_buffer.currentStagingWriteCommandBuffer);
+	}
+	else
+	{
+		VKASSERT(VKQUEUE_FAMILY_IS_TRANSFER(image->queueFamilyIndex));
+	}
+}
+
+/**
+ * 将图像队列族索引由传输队列族变为图形队列族
+ */
+static void R_VK_ImageToGraphicsQueue(VKImage_t *image)
+{
+	if(VKQUEUE_FAMILY_IS_UNDEFINED(image->queueFamilyIndex))
+	{
+		image->queueFamilyIndex = vk_context.graphicsQueueFamilyIndex;
+	}
+	else if(VKQUEUE_FAMILY_IS_TRANSFER(image->queueFamilyIndex))
+	{
+		VK_MoveImageQueueFamily(image, image->layout, image->samplerLayout, image->queueFamilyIndex, vk_context.graphicsQueueFamilyIndex, 0, vk_buffer.currentStagingWriteCommandBuffer, vk_context.currentFrameCommandBuffer);
+	}
+	else
+	{
+		VKASSERT(VKQUEUE_FAMILY_IS_GRAPHICS(image->queueFamilyIndex));
+	}
+}
+
+/**
+ * 将缓冲区队列族索引由图形队列族变为传输队列族
+ */
+static void R_VK_BufferToTransferQueue(VKBuffer_t *buffer)
+{
+	if(VKQUEUE_FAMILY_IS_UNDEFINED(buffer->queueFamilyIndex))
+	{
+		buffer->queueFamilyIndex = vk_context.transferQueueFamilyIndex;
+	}
+	else if(VKQUEUE_FAMILY_IS_GRAPHICS(buffer->queueFamilyIndex))
+	{
+		R_VK_BeginGraphicsQueueFamilyCommandBuffer();
+		VK_MoveBufferQueueFamily(buffer, 0, buffer->size, buffer->queueFamilyIndex, vk_context.transferQueueFamilyIndex, 0, vk_backend.currentGraphicsQueueFamilyCommandBuffer, vk_buffer.currentStagingWriteCommandBuffer);
+	}
+	else
+	{
+		VKASSERT(VKQUEUE_FAMILY_IS_TRANSFER(buffer->queueFamilyIndex));
+	}
+}
+
+/**
+ * 将缓冲区队列族索引由传输队列族变为图形队列族
+ */
+static void R_VK_BufferToGraphicsQueue(VKBuffer_t *buffer)
+{
+	if(VKQUEUE_FAMILY_IS_UNDEFINED(buffer->queueFamilyIndex))
+	{
+		buffer->queueFamilyIndex = vk_context.graphicsQueueFamilyIndex;
+	}
+	else if(VKQUEUE_FAMILY_IS_TRANSFER(buffer->queueFamilyIndex))
+	{
+		VK_MoveBufferQueueFamily(buffer, 0, buffer->size, buffer->queueFamilyIndex, vk_context.graphicsQueueFamilyIndex, 0, vk_buffer.currentStagingWriteCommandBuffer, vk_context.currentFrameCommandBuffer);
+	}
+	else
+	{
+		VKASSERT(VKQUEUE_FAMILY_IS_GRAPHICS(buffer->queueFamilyIndex));
+	}
+}
+
 /**
  * 使用staging缓冲区上传缓冲区的GPU内存
  */
@@ -1124,16 +1248,24 @@ void R_VK_UploadBufferData(VKBuffer_t *dstBuffer, int size, const void *data, in
 	if(!data)
 		return;
 
-	VkCommandBuffer commandBuffer = vk_buffer.currentStagingWriteCommandBuffer;
 	VKBufferMap_t map;
-
 	VKZERO(map);
+
 	R_VK_AllocStagingWriteBuffer(size, &map);
 	//printf("BBB %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex, tyui++,size, tyu+=size, vk_buffer.stagingUploadBuffer.currentStagingBuffer.blocks.num);
 	//VK_WriteBuffer(map.buffer, data, map.offset, size, map.ptr);
 	memcpy(map.ptr, data, size);
 
-	VK_CopyBufferToBuffer(dstBuffer, map.buffer, dstOffset, map.offset, size, commandBuffer);
+	if(IDVK_TRANSFER_QUEUE_GRAPHICS)
+		VK_CopyBufferToBuffer(dstBuffer, map.buffer, dstOffset, map.offset, size, vk_buffer.currentStagingWriteCommandBuffer);
+	else
+	{
+		R_VK_BufferToTransferQueue(dstBuffer);
+
+		VK_CopyBufferToBuffer1(dstBuffer, map.buffer, dstOffset, map.offset, size, vk_buffer.currentStagingWriteCommandBuffer);
+
+		R_VK_BufferToGraphicsQueue(dstBuffer);
+	}
 }
 
 /**
@@ -1144,16 +1276,24 @@ void R_VK_UploadImageData(VKImage_t *image, int totalSize, const byte *totalData
 	if(!totalData)
 		return;
 
-	VkCommandBuffer commandBuffer = vk_buffer.currentStagingWriteCommandBuffer;
 	VKBufferMap_t map;
-
 	VKZERO(map);
+
 	//printf("III %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex, tyui++, totalSize, tyu+=totalSize, vk_buffer.stagingUploadBuffer.currentStagingBuffer.blocks.num);
 	R_VK_AllocStagingWriteBuffer(totalSize, &map);
     //VK_WriteBuffer(map.buffer, totalData, map.offset, totalSize, map.ptr);
 	memcpy(map.ptr, totalData, totalSize);
 
-	VK_WriteImageBuffer(image, map.buffer, map.offset, offsets, sizes, commandBuffer);
+	if(IDVK_TRANSFER_QUEUE_GRAPHICS)
+		VK_WriteImageBuffer(image, map.buffer, map.offset, offsets, sizes, vk_buffer.currentStagingWriteCommandBuffer);
+	else
+	{
+		R_VK_ImageToTransferQueue(image);
+
+		VK_WriteImageBuffer1(image, map.buffer, map.offset, offsets, sizes, vk_buffer.currentStagingWriteCommandBuffer);
+
+		R_VK_ImageToGraphicsQueue(image);
+	}
 }
 
 /**
@@ -1164,16 +1304,24 @@ void R_VK_UploadImageSubData(VKImage_t *image, int totalSize, const byte *totalD
 	if(!totalData)
 		return;
 
-	VkCommandBuffer commandBuffer = vk_buffer.currentStagingWriteCommandBuffer;
 	VKBufferMap_t map;
-
 	VKZERO(map);
+
 	R_VK_AllocStagingWriteBuffer(totalSize, &map);
 	//printf("JJJ %d %d %d %d %d %d\n", vk_backend.frameCount, vk_context.frameIndex,totalSize, tyui++, tyu+=totalSize, vk_buffer.stagingUploadBuffer.currentStagingBuffer.blocks.num);
     //VK_WriteBuffer(map.buffer, totalData, map.offset, totalSize, map.ptr);
 	memcpy(map.ptr, totalData, totalSize);
 
-	VK_CopyBufferToImage(image, map.buffer, map.offset, 1, sizes, offsets, commandBuffer);
+	if(IDVK_TRANSFER_QUEUE_GRAPHICS)
+		VK_CopyBufferToImage(image, map.buffer, map.offset, 1, sizes, offsets, vk_buffer.currentStagingWriteCommandBuffer);
+	else
+	{
+		R_VK_ImageToTransferQueue(image);
+
+		VK_CopyBufferToImage1(image, map.buffer, map.offset, 1, sizes, offsets, vk_buffer.currentStagingWriteCommandBuffer);
+
+		R_VK_ImageToGraphicsQueue(image);
+	}
 }
 
 /**
@@ -1181,7 +1329,7 @@ void R_VK_UploadImageSubData(VKImage_t *image, int totalSize, const byte *totalD
  */
 void R_VK_Bind(VKImage_t *image)
 {
-	assert(vk_backend.currenttmu >= 0 && vk_backend.currenttmu < VKBINDING_MAX_TRXTURE_UNITS);
+	VKASSERT(vk_backend.currenttmu >= 0 && vk_backend.currenttmu < VKBINDING_MAX_TRXTURE_UNITS);
 	if(image)
 	{
 		if(image->cubeMap)
@@ -1204,8 +1352,8 @@ void R_VK_Bind(VKImage_t *image)
  */
 void R_VK_BindType(int tut, VKImage_t *image)
 {
-	assert(tut >= TUT_2D && tut < TUT_TOTAL);
-	assert(vk_backend.currenttmu >= 0 && vk_backend.currenttmu < VKBINDING_MAX_TRXTURE_UNITS);
+	VKASSERT(tut >= TUT_2D && tut < TUT_TOTAL);
+	VKASSERT(vk_backend.currenttmu >= 0 && vk_backend.currenttmu < VKBINDING_MAX_TRXTURE_UNITS);
 
 	vk_backend.tmu[tut][vk_backend.currenttmu] = image;
 }
@@ -1215,7 +1363,7 @@ void R_VK_BindType(int tut, VKImage_t *image)
  */
 void R_VK_SelectTexture(int unit)
 {
-	assert(unit >= 0 && unit < VKBINDING_MAX_TRXTURE_UNITS);
+	VKASSERT(unit >= 0 && unit < VKBINDING_MAX_TRXTURE_UNITS);
 	vk_backend.currenttmu = unit;
 }
 
@@ -1224,7 +1372,7 @@ void R_VK_SelectTexture(int unit)
  */
 void R_VK_BindTexture(int unit, VKImage_t *image)
 {
-	assert(unit >= 0 && unit < VKBINDING_MAX_TRXTURE_UNITS);
+	VKASSERT(unit >= 0 && unit < VKBINDING_MAX_TRXTURE_UNITS);
 	vk_backend.currenttmu = unit;
 	R_VK_Bind(image);
 }
@@ -1234,8 +1382,8 @@ void R_VK_BindTexture(int unit, VKImage_t *image)
  */
 void R_VK_BindTextureType(int unit, int tut, VKImage_t *image)
 {
-	assert(unit >= 0 && unit < VKBINDING_MAX_TRXTURE_UNITS);
-	assert(tut >= TUT_2D && tut < TUT_TOTAL);
+	VKASSERT(unit >= 0 && unit < VKBINDING_MAX_TRXTURE_UNITS);
+	VKASSERT(tut >= TUT_2D && tut < TUT_TOTAL);
 	vk_backend.currenttmu = unit;
 	R_VK_BindType(tut, image);
 }
@@ -1390,7 +1538,7 @@ static int R_VK_CheckAllUniforms()
  */
 static void R_VK_DestroyPurgeImages()
 {
-	VKLIST_FOREACH(idImage, vk_backend.purgeImages[vk_context.frameIndex], i)
+	VKLIST_FOREACH(VKHandle_t, vk_backend.purgeImages[vk_context.frameIndex], i)
 	{
 		VK_FreeImage(vk_backend.purgeImages[vk_context.frameIndex].list[i]);
 	}
@@ -1578,7 +1726,7 @@ void R_VK_EndRenderPass(void)
 		VK_EndRenderPass();
 }
 
-void R_VK_ResetGlobalState()
+static void R_VK_ResetGlobalState()
 {
 	VKARRZERO(vk_backend.tmu);
 	vk_backend.frameCount++;
@@ -1611,7 +1759,6 @@ void R_VK_BeginFrame()
 
 	// 上传缓冲区
 	R_VK_HandleLoadBufferList();
-
 	// 上传图像缓冲区
 	R_VK_HandleLoadImageList();
 
@@ -1639,6 +1786,9 @@ void R_VK_EndFrame()
 
 	// 上传图像缓冲区
 	R_VK_HandleLoadImageList();
+
+	// 提交队列族索引转交的命令缓冲区
+	R_VK_EndGraphicsQueueFamilyCommandBuffer();
 
 	// 提交该帧要用到的临时缓冲区
 	R_VK_VertexCacheEndFrame();
@@ -2716,7 +2866,7 @@ static_assert(COUNT_OF(renderPassLoadFuncs) == RST_END, "");
 
 VKRenderPass_t * R_VK_GetRenderPass( int rst )
 {
-	assert(rst >= RST_MAIN_CLEAR && rst < RST_END);
+	VKASSERT(rst >= RST_MAIN_CLEAR && rst < RST_END);
 
 	if (vk_backend.stageRenderPasses[rst])
 		return vk_backend.stageRenderPasses[rst];

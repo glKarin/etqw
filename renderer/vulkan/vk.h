@@ -11,8 +11,16 @@
 
 #include "vk_container.h"
 
-//#undef assert
-//#define assert(cond) if(cond){}else{printf(#cond); memcpy(0, (void*)&memcpy,123);}
+//#undef VKASSERT
+//#define VKASSERT(cond) if(cond){}else{printf(#cond); memcpy(0, (void*)&memcpy,123);}
+
+#if 0
+#define VKASSERT(cond) VKASSERT(cond)
+#else
+#define VKASSERT(cond) do { \
+		if(cond) { } else { assert(cond); Sys_Error(#cond); exit(123); } \
+	} while(false)
+#endif
 
 #define NUM_INFLIGHT_FRAME 2 // 3
 
@@ -24,12 +32,23 @@
 #define currentSwapchainImage swapchain.framebuffers[vk_context.swapchain.imageIndex].image
 #define currentSwapchainDepthStencilImage swapchain.framebuffers[vk_context.swapchain.imageIndex].depthStencilImage
 
+#define IDVK_TRANSFER_QUEUE_STANDALONE (vk_context.graphicsQueueFamilyIndex != vk_context.transferQueueFamilyIndex)
+#define IDVK_TRANSFER_QUEUE_GRAPHICS (vk_context.graphicsQueueFamilyIndex == vk_context.transferQueueFamilyIndex)
 
 #define VKBINDING_UBO_NUM LS_TOTAL // 着色器uniform最大绑定数
 
 #define VKBINDING_MAX_TRXTURE_UNITS LB_NUM_SAMPLER // 最大使用纹理数
 
 #define VKVERSION_ATLEAST(major, minor, patch) (VK_MAKE_VERSION(major, minor, patch) >= vk_context.physicalDevice.properties.apiVersion)
+
+#define VKQUEUE_FAMILY_IS_GRAPHICS(x) ((x) == vk_context.graphicsQueueFamilyIndex)
+#define VKQUEUE_FAMILY_IS_TRANSFER(x) ((x) == vk_context.transferQueueFamilyIndex)
+#define VKQUEUE_FAMILY_IS_UNDEFINED(x) ((x) == VK_QUEUE_FAMILY_IGNORED)
+
+#define VKBUFFER_WHOLE_SIZE (-1) // int VK_WHOLE_SIZE
+
+#define graphicsQueueFamilyIndex graphicsQueue.familyIndex
+#define transferQueueFamilyIndex transferQueue.familyIndex
 
 typedef int VKHandle_t;
 #define VKHANDLE_INVALID (-1)
@@ -45,6 +64,7 @@ typedef int VKHandle_t;
         if(result != VK_SUCCESS) { \
 			HANDLE_MAKE_TEXT(result, __VA_ARGS__); \
             Sys_Error(text); \
+			exit(123); \
         } \
     } while(0)
 
@@ -74,8 +94,8 @@ typedef int VKHandle_t;
 
 #define COUNT_OF(arr) (sizeof(arr) / sizeof(arr[0]))
 
-#define currentFrameCommandBuffer commandPool.commandBuffers[vk_context.frameIndex].commandBuffer
 #define currentFrameCommand commandPool.commandBuffers[vk_context.frameIndex]
+#define currentFrameCommandBuffer currentFrameCommand.commandBuffer
 
 /**
  * Vulkan上下文初始化参数
@@ -86,10 +106,11 @@ typedef struct VKInitParm_s
 	int windowHeight; // 窗口高度
 	void *nativeWindow; // 窗口本地句柄
 	int sampleCount; // 多采样数
-	int enableValidationLayer;
-	int physicalDevice;
-	int setDebugInfoName;
-	int presentMode;
+	int enableValidationLayer; // 启用调试验证层
+	int physicalDevice; // 物理设备序号
+	int setDebugInfoName; // 设置Vulkan对象调试名称
+	int presentMode; // 呈现模式
+	int separateTransferQueue; // 单独传输队列
 } VKInitParm_t;
 
 /**
@@ -147,7 +168,8 @@ typedef enum VKImageUsage_e
  */
 typedef enum VKCommandPoolUsage_e
 {
-    CU_PRESENT = 1, // 呈现
+    CU_GRAPHICS = 1, // 图形
+    CU_PRESENT = CU_GRAPHICS, // 呈现
     CU_TRANSFER = 2, // 传输
 } VKCommandPoolUsage_t;
 
@@ -198,6 +220,7 @@ typedef struct VKBuffer_s
     int size; // 缓冲区大小, 用来映射
 	int alignment; // 缓冲区对齐大小
 	VkBufferUsageFlags usage; // 缓冲区用途
+	uint32_t queueFamilyIndex; // 所属队列
 	bool map; // 是否可以映射
 	bool flush; // 是否自动刷新
 } VKBuffer_t;
@@ -230,6 +253,8 @@ typedef struct VKImage_s
 	VkImageLayout attachmentLayout;
 	VkImageLayout samplerLayout;
 	VkImageAspectFlags aspectFlags;
+	uint32_t queueFamilyIndex; // 所属队列
+
     bool cubeMap; // 类型
 } VKImage_t;
 
@@ -289,14 +314,40 @@ typedef struct VKFence_s
 } VKFence_t;
 
 /**
+ * 信号量类型
+ */
+typedef enum VKSemaphoreType_e {
+	SEMT_WAIT = 0,
+	SEMT_SIGNAL,
+	SEMT_TOTAL,
+
+	SEMT_WAIT_BIT = 1 << SEMT_WAIT,
+	SEMT_SIGNAL_BIT = 1 << SEMT_SIGNAL,
+	SEMT_ALL = SEMT_WAIT_BIT | SEMT_SIGNAL_BIT,
+
+	SEMT_NONE = -1,
+} VKSemaphoreType_e;
+
+/**
  * 信号量对
  */
 typedef struct VKSemaphorePair_s
 {
-    VkSemaphore wait; // 等待信号量
-    VkSemaphore sign; // 触发信号量
+    VkSemaphore semaphores[SEMT_TOTAL]; // 信号量
+    int num; // 信号量数量
 	VkPipelineStageFlags stage; // 等待阶段
 } VKSemaphorePair_t;
+
+/**
+ * 栅栏状态
+ */
+typedef enum VKCommandBufferState_e
+{
+	CBS_RESET = 0, // 已重置
+	CBS_RECORDING, // 
+	CBS_END, // 
+	CBS_SUBMITTED, // 
+} VKCommandBufferState_t;
 
 /**
  * Vulkan命令缓冲区
@@ -306,6 +357,8 @@ typedef struct VKCommandBuffer_s
 	VkCommandBuffer commandBuffer; // 命令缓冲区
 	VKFence_t fence; // 栅栏
 	VKSemaphorePair_t semaphore; // 信号量对
+	uint32_t queueFamilyIndex; // 提交队列族索引
+	int state;
 } VKCommandBuffer_t;
 
 /**
@@ -473,32 +526,38 @@ void VK_EndFrame();
 void VK_ResumeFrame();
 void VK_PauseFrame(bool sync);
 void VK_FinishFrame();
+void VK_AddCommandSubmitSemaphore(VkSemaphore wait, VkSemaphore sign, VkPipelineStageFlags stage);
+
+// Swapchain
 void VK_RecreateSwapchain();
 void VK_RecreateNewSwapchain();
 void VK_DestroySwapchainAndSurface();
+void VK_ClearSwapchainAttachments();
 
 // Misc
-void VK_WaitIdle();
+int VK_GetPipelineCacheData(void **data);
+
+// Device
+bool VK_IsExtensionSupported(const char *name);
+bool VK_IsInstanceExtensionSupported(const char *name);
+int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features);
+
+// Render pass
 void VK_BeginRenderPass();
 void VK_EndRenderPass();
 void VK_BeginRendering();
 void VK_EndRendering();
-void VK_ClearSwapchainAttachments();
-void VK_ResetQueryPool(VKQueryPool_t *queryPool);
-void VK_CreatePipelineCache(const void *data, int size);
-int VK_GetPipelineCacheData(void **data);
+VKRenderPass_t * VK_GetCurrentRenderPass();
+void VK_EnableDynamicRendering(bool on);
+
+// Sync
+void VK_WaitIdle();
 void VK_WaitFence(VKFence_t *fence);
 void VK_WaitFrameFence();
-bool VK_IsExtensionSupported(const char *name);
-bool VK_IsInstanceExtensionSupported(const char *name);
 void VK_WaitFrameIdle();
-VKRenderPass_t * VK_GetCurrentRenderPass();
-int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFeatureFlags features);
-void VK_EnableDynamicRendering(bool on);
-void VK_AddCommandSubmitSemaphore(VkSemaphore wait, VkSemaphore sign, VkPipelineStageFlags stage);
-void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer);
+void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer, int type);
 
-// debug
+// Debug
 void VK_SetObjectName(int objType, uint64_t handle, const char* name);
 void VK_DebugObjects();
 char * VK_DebugContext();
@@ -519,7 +578,7 @@ VKHandle_t VK_AllocPipelineLayout(VKPipelineLayout_t **pipelineLayout);
 VKHandle_t VK_AllocFence(VkFence **fence);
 VKHandle_t VK_AllocCommandPool(VKCommandPool_t **commandPool);
 
-// Free slot
+// Free handler
 void VK_FreeBuffer(VKHandle_t handle);
 void VK_FreeImage(VKHandle_t handle);
 void VK_FreeQueryPool(VKHandle_t handle);
@@ -529,10 +588,7 @@ void VK_FreeShaderObject(VkShaderModule shader);
 void VK_FreePipelineLayoutObject(VKPipelineLayout_t *pipelineLayout);
 void VK_FreePipelineObject(VKPipeline_t *pipeline);
 
-// Destroy
-void VK_DestroyBuffer(VKBuffer_t *buffer);
-
-// Pool handler
+// Pool handler misc
 VKHandle_t VK_FindImageHandle(VKImage_t *image);
 VKHandle_t VK_FindBufferHandle(VKBuffer_t *buffer);
 void VK_SwapBuffer(VKHandle_t a, VKHandle_t b);
@@ -541,7 +597,7 @@ void VK_MoveBuffer(VKHandle_t a, VKHandle_t b);
 void VK_MoveImage(VKHandle_t a, VKHandle_t b);
 
 // Create
-void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence, bool createSemaphore);
+void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence, int createSemaphore);
 void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format, bool cubeMap, int layers, int mipmaps, int usage, int msaa, bool initToLayout);
 void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool flush);
 void VK_CreateVertexBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool flush);
@@ -552,9 +608,10 @@ void VK_CreateTransferDstBuffer(VKBuffer_t *ret, uint32_t size, bool map, bool f
 VkImageView VK_CreateImageView(VkImage image, int format, int imageViewType, int viewAspectFlags, int mipLevels, int numLayers, int baseArrayLayer, bool ignoreAlpha);
 void VK_CreateSampler(VkSampler *sampler, bool minLinear, bool magLinear, bool mipmapLinear, int repeatS, int repeatT, int repeatR, bool depthCmp, float anisotropy, float lodMax);
 VkShaderModule VK_CreateShaderModule(const uint8_t *data, int length);
+void VK_CreateQueryPool(VKQueryPool_t *query, int queryType, int num);
+void VK_CreatePipelineCache(const void *data, int size);
 VKHandle_t VK_CreateDescriptorSet(VkDescriptorSet **descriptorSet, VkDescriptorPool *descriptorPool, VkDescriptorSetLayout layouts[], int count, int numUniforms, int numSamplers);
 //VKHandle_t VK_CreateStaticDescriptorSet(VkDescriptorSet **descriptorSet, VkDescriptorPool *descriptorPool, VkDescriptorSetLayout layouts[], int count, int numUniforms, int numSamplers);
-void VK_CreateQueryPool(VKQueryPool_t *query, int queryType, int num);
 
 // Image
 int VK_AllocImageBuffer(VKImage_t *image, VKBuffer_t *buffer, int size, const uint8_t *data, int offset, void *ptr);
@@ -567,6 +624,9 @@ void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
 void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, bool flipY);
 void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, int mask, bool flipY);
 void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectFlags, int flags, VkCommandBuffer cmd);
+void VK_MoveImageQueueFamily(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, int flags, VkCommandBuffer srcCmd, VkCommandBuffer dstCmd);
+void VK_CopyBufferToImage1(VKImage_t *image, const VKBuffer_t *buffer, int offset, int mipLevels, const int sizes[], const int offsets[], VkCommandBuffer cmd);
+void VK_WriteImageBuffer1(VKImage_t *image, VKBuffer_t *buffer, int offset, int offsets[], int sizes[], VkCommandBuffer cmd);
 
 // Buffer
 void * VK_MapBuffer(VKBuffer_t *buffer, int offset, int size);
@@ -574,11 +634,21 @@ void VK_UnmapBuffer(VKBuffer_t *buffer);
 void VK_FlushBuffer(VKBuffer_t *buffer, int offset, int size);
 void VK_InvalidateBuffer(VKBuffer_t *buffer, int offset, int size);
 void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *buffer, int dstOffset, int offset, int size, VkCommandBuffer cmd);
+void VK_CopyBufferToBuffer2(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, int dstOffset, int dstSize, int offset, int size, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, VkCommandBuffer cmd, VkCommandBuffer dstCmd);
 void VK_WriteBuffer(VKBuffer_t *buffer, const void *src, int offset, int size, void *ptr);
 void VK_ReadBuffer(VKBuffer_t *buffer, void *dst, int offset, int size, void *ptr);
+void VK_MoveBufferQueueFamily(VKBuffer_t *buffer, int offset, int size, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, int flags, VkCommandBuffer srcCmd, VkCommandBuffer dstCmd);
+void VK_CopyBufferToBuffer1(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, int dstOffset, int offset, int size, VkCommandBuffer cmd);
+
+// Command buffer
+void VK_ResetCommandBuffer(VKCommandBuffer_t *commandBuffer);
+void VK_BeginCommandBuffer(VKCommandBuffer_t *commandBuffer, bool reset);
+void VK_EndCommandBuffer(VKCommandBuffer_t *commandBuffer);
+void VK_QueueSubmit(const VKQueue_t *queue, VKCommandBuffer_t *commandBuffer, int numWaits, const VkSemaphore *waitSemaphores, const VkPipelineStageFlags *waitStages, int numSignals, const VkSemaphore *signalSemaphores, VKFence_t *fence);
 
 // Query
 void VK_GetQueryResult(VKQueryPool_t *query, int offset, int num, uint64_t *ret);
+void VK_ResetQueryPool(VKQueryPool_t *queryPool);
 
 // Command
 void VK_Viewport(int x, int y, int width, int height, float minZ, float maxZ);

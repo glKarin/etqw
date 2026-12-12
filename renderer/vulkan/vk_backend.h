@@ -1,9 +1,12 @@
 #ifndef _VULKAN_VKBACKEND_H
 #define _VULKAN_VKBACKEND_H
 
-#define ASSERT_PROGRAM assert(vk_backend.currentProgram);
+#define ASSERT_PROGRAM VKASSERT(vk_backend.currentProgram);
 
 #define globalUBO (vk_backend.ubo)
+
+#define currentGraphicsQueueFamilyCommand graphicsQueueFamilyCmd->commandBuffers[vk_context.frameIndex]
+#define currentGraphicsQueueFamilyCommandBuffer currentGraphicsQueueFamilyCommand.commandBuffer
 
 #if 1
 #define VKDEBUG_SET_NAME(type, obj, ...) R_VK_SetObjectName(type, obj, __VA_ARGS__)
@@ -124,6 +127,8 @@ typedef struct VKBackEnd_s
 
 	VKRenderPass_t *stageRenderPasses[RST_END];
 	VKRenderPass_t *currentRenderPass;
+
+	VKCommandPool_t *graphicsQueueFamilyCmd;
 
 	bool isMirror;
 	bool initialized; // 是否初始化

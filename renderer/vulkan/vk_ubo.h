@@ -55,7 +55,7 @@ typedef VKGlobalUniformObjectState_t VKGlobalUniformObjectLocation_t;
 
 
 /**
- * static assert uniform offset
+ * static VKASSERT uniform offset
  */
 #define UBO_DEF(x) static_assert(offsetof(VKGlobalUniformObject_t, x) == offsetof(VKGlobalUniformObjectState_t, x), "")
 #define UBO_MAT4 UBO_DEF

@@ -5,7 +5,7 @@
 
 #ifdef _MULTITHREAD
 #if 1
-#define VKASSERT_THREAD assert(!multithreadActive || !renderThread->IsRunning() || Sys_InRenderThread());
+#define VKASSERT_THREAD VKASSERT(!multithreadActive || !renderThread->IsRunning() || Sys_InRenderThread());
 //#define VKASSERT_THREAD if(!multithreadActive || !renderThread->IsActive() || Sys_InRenderThread()){}else{printf("ttt\n"); memset((void *)12, 0, 100);};
 #else
 #define VKASSERT_THREAD
@@ -56,6 +56,7 @@ extern idCVar r_vkEnableValidationLayer;
 extern idCVar r_vkPhysicalDevice;
 extern idCVar r_vkUseDynamicRendering;
 extern idCVar r_vkOptimizeSPIRV;
+extern idCVar r_vkUseSeparateTransferQueue;
 
 #if IDVK_CONTAINER_SIZE_CONFIG
 extern idCVar r_vkContextPipelineSize;

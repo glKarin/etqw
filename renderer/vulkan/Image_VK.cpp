@@ -732,7 +732,7 @@ void idImage::GenerateImage_VK(const byte *pic, int width, int height,
 	VkSampler sampler = R_VK_GetSampler(filter, repeat, false, vk_image->mipLevels - 1);
 	vk_image->sampler = sampler;
 
-	assert(mipmapList.Num() == vk_image->mipLevels);
+	VKASSERT(mipmapList.Num() == vk_image->mipLevels);
 
 	R_VK_AllocImageBuffer(vk_image, imgData.Num(), imgData.Ptr(), mipmapList.Ptr(), mipmapList.Num());
 }
@@ -859,7 +859,7 @@ void idImage::GenerateCubeImage_VK(const byte *pic[6], int size,
 	VkSampler sampler = R_VK_GetSampler(filter, TR_REPEAT, false, vk_image->mipLevels - 1);
 	vk_image->sampler = sampler;
 
-	assert(mipmapList.Num() == vk_image->mipLevels);
+	VKASSERT(mipmapList.Num() == vk_image->mipLevels);
 
 	R_VK_AllocImageBuffer(vk_image, imgData.Num(), imgData.Ptr(), mipmapList.Ptr(), mipmapList.Num());
 }

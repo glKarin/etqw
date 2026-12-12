@@ -282,7 +282,7 @@ typedef struct VKPoolRecycleNode_s
 }
 
 #define VKPOOL2_INIT(T, pool, sizeVal, granularityVal, baseVal) \
-	assert((sizeVal) > (baseVal)); \
+	VKASSERT((sizeVal) > (baseVal)); \
 	(pool).list = NULL; \
 	(pool).num = 0; \
 	(pool).size = sizeVal; \
@@ -411,7 +411,7 @@ typedef struct VKPoolRecycleNode_s
 }
 
 #define VKPOOL3_INIT(T, pool, sizeVal, granularityVal, baseVal) \
-	assert((sizeVal) > (baseVal)); \
+	VKASSERT((sizeVal) > (baseVal)); \
 	(pool).list = NULL; \
 	(pool).num = 0; \
 	(pool).size = sizeVal; \
@@ -542,7 +542,7 @@ typedef struct VKPoolRecycleNode_s
 }
 
 #define VKPOOL_INIT(T, pool, sizeVal, granularityVal, baseVal) \
-	assert((sizeVal) > (baseVal)); \
+	VKASSERT((sizeVal) > (baseVal)); \
 	(pool).list = NULL; \
 	(pool).num = 0; \
 	(pool).size = sizeVal; \

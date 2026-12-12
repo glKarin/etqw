@@ -222,7 +222,7 @@ void RB_VK_WriteCacheShaderBinary(const char *path, const byte *binary, int leng
 	int fragmentLength = *(int *)ptr;
 	ptr += 4;
 	fileSystem->WriteFile(fragmentFullPath, ptr, fragmentLength);
-	assert(ptr + fragmentLength == binary + length);
+	VKASSERT(ptr + fragmentLength == binary + length);
 }
 
 int RB_VK_ReadShaderBinaryData(const char *path, byte **ret)
@@ -372,7 +372,7 @@ static bool RB_VK_CreateShaderSpirv(const char *name, const uint8_t *vertexSpirv
 					if (resource.sets[i].bindings[m].type == ST_SAMPLER)
 					{
 						int num = VKBINDING_TRXTURES_INDEX(resource.sets[i].bindings[m].sampler.binding);
-						assert(num < VKBINDING_MAX_TRXTURE_UNITS);
+						VKASSERT(num < VKBINDING_MAX_TRXTURE_UNITS);
 						ret.textureNames[num] = MD5_BlockChecksum(resource.sets[i].bindings[m].sampler.name, strlen(resource.sets[i].bindings[m].sampler.name));
 						//Sys_Printf("FFF %s %u\n", resource.sets[i].bindings[m].sampler.name, ret.textureNames[num]);
 					}
@@ -406,7 +406,7 @@ bool RB_VK_CreateShaderProgramFromBinary(const char *name, const byte *binary, i
 	ptr += 4;
 	const uint8_t *fragmentSpirv = (const uint8_t *)ptr;
 
-	assert(fragmentSpirv + fragmentSpirvLength == binary + length);
+	VKASSERT(fragmentSpirv + fragmentSpirvLength == binary + length);
 
 	VKZERO(cacheShader);
 	bool success = RB_VK_CreateShaderSpirv(name, vertexSpirv, vertexSpirvLength, fragmentSpirv, fragmentSpirvLength, cacheShader);

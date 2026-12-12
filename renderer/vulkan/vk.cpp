@@ -87,14 +87,14 @@
 #define currentDescriptorPool descriptorPools[vk_context.frameIndex]
 //#define currentStaticDescriptorPool staticDescriptorPools[vk_context.frameIndex]
 
-#define IDVK_CHECK_RENDERPASS_IDLE() assert(!vk_context.inRenderPass)
+#define IDVK_CHECK_RENDERPASS_IDLE() VKASSERT(!vk_context.inRenderPass)
 
-#define ASSERT_VKCONTEXT_INITIALIZED assert(vk_context.initialized);
-#define ASSERT_VKCONTEXT_NOT_INITIALIZED assert(!vk_context.initialized);
+#define ASSERT_VKCONTEXT_INITIALIZED VKASSERT(vk_context.initialized);
+#define ASSERT_VKCONTEXT_NOT_INITIALIZED VKASSERT(!vk_context.initialized);
 
 #define CHECK_VKCONTEXT_NOT_INITIALIZED(...) \
     if(vk_context.initialized) { \
-        Sys_Printf("Vulkan context has initialized\n"); \
+        Sys_Printf("[Vulkan] Vulkan context has initialized\n"); \
         return __VA_ARGS__; \
     }
 
@@ -161,7 +161,7 @@ void VK_PreInit()
 
     if(!vkCreateInstance)
     {
-        Sys_Error("Can't load Vulkan symbols by Volk");
+        Sys_Error("[Vulkan] Can't load Vulkan symbols by Volk");
     }
 }
 
@@ -579,7 +579,7 @@ static int VK_SelectPhysicalQueueFamily(const VKPhysicalDevice_t *pd, uint32_t *
         return 0;
 
     int res = 0;
-    for (uint32_t i = 0; i < pd->numQueueFamilyProperties; i++) {
+    for (int i = 0; i < pd->numQueueFamilyProperties; i++) {
         VkQueueFamilyProperties *queueFamily = pd->queueFamilyProperties + i;
         if(queueFamily->queueCount > 0 && queueFamily->queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT))
         {
@@ -594,7 +594,7 @@ static int VK_SelectPhysicalQueueFamily(const VKPhysicalDevice_t *pd, uint32_t *
     {
         VKARRAY_ALLOC2(uint32_t, *ret, res);
         uint32_t *ptr = *ret;
-        for (uint32_t i = 0; i < pd->numQueueFamilyProperties; i++) {
+        for (int i = 0; i < pd->numQueueFamilyProperties; i++) {
             VkQueueFamilyProperties *queueFamily = pd->queueFamilyProperties + i;
             if(queueFamily->queueCount > 0 && queueFamily->queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT))
             {
@@ -612,15 +612,15 @@ static int VK_SelectPhysicalQueueFamily(const VKPhysicalDevice_t *pd, uint32_t *
  * @param pd 物理设备
  * @return 队列族索引
  */
-static int VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(const VKPhysicalDevice_t *pd, int mask)
+static int VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(const VKPhysicalDevice_t *pd, int includeMask, int excludeMask)
 {
     if(pd->numQueueFamilyProperties == 0)
         return -1;
 
     int res = -2;
-    for (uint32_t i = 0; i < pd->numQueueFamilyProperties; i++) {
+    for (int i = 0; i < pd->numQueueFamilyProperties; i++) {
         VkQueueFamilyProperties *queueFamily = pd->queueFamilyProperties + i;
-        if(queueFamily->queueCount > 0 && (queueFamily->queueFlags & mask) == mask)
+        if(queueFamily->queueCount > 0 && (queueFamily->queueFlags & includeMask) == includeMask && (queueFamily->queueFlags & excludeMask) == 0)
         {
             res = (int)i;
             break;
@@ -1032,6 +1032,7 @@ static void VK_GetSwapchainImages()
         image->aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT;
         image->attachmentLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         image->samplerLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		image->queueFamilyIndex = vk_context.graphicsQueueFamilyIndex;
         vk_context.swapchain.loadFramebuffers[i].image = *image;
     }
 
@@ -1160,7 +1161,7 @@ static void VK_CreateSwapchain()
     vk_context.swapchain.depthStencilFormat = VKSWAPCHAIN_DEPTHSTENCIL_FORMAT;
     vk_context.swapchain.colorSpace = targetFormat.colorSpace;
     const uint32_t queueFamilyIndexs[] = {
-        vk_context.graphicsQueue.familyIndex
+        vk_context.graphicsQueueFamilyIndex
     };
 
     VkSwapchainCreateInfoKHR createInfo;
@@ -1267,27 +1268,45 @@ static void VK_CreateDevice()
     VkResult result = vkCreateDevice(vk_context.physicalDevice.physicalDevice, &deviceCreateInfo, VKCONTEXT_ALLOCATOR, &vk_context.device);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateDevice");
 
-	int familyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT);
-	int transferFamilyIndex;
-	if(familyIndex >= 0)
-	{
-		transferFamilyIndex = familyIndex;
+	int familyIndex = -1;
+	int transferFamilyIndex = -1;
+
+	if (vk_initParms.separateTransferQueue) {
+		transferFamilyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_TRANSFER_BIT, VK_QUEUE_GRAPHICS_BIT);
+		if(transferFamilyIndex >= 0)
+		{
+			familyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT, 0);
+			if(familyIndex < 0)
+				transferFamilyIndex = -1;
+		}
 	}
-	else
-	{
-		familyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT);
-		transferFamilyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_TRANSFER_BIT);
-		if(transferFamilyIndex < 0)
+
+	if (familyIndex < 0 || transferFamilyIndex < 0) {
+		familyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT, 0);
+		if(familyIndex >= 0)
+		{
 			transferFamilyIndex = familyIndex;
+		}
+		else
+		{
+			familyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT, 0);
+			transferFamilyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_TRANSFER_BIT, 0);
+			if(transferFamilyIndex < 0)
+				transferFamilyIndex = familyIndex;
+		}
 	}
 
 	vk_context.graphicsQueue.familyIndex = familyIndex;
 	vk_context.transferQueue.familyIndex = transferFamilyIndex;
     vkGetDeviceQueue(vk_context.device, vk_context.graphicsQueue.familyIndex, 0, &vk_context.graphicsQueue.queue);
-    if (vk_context.graphicsQueue.familyIndex != vk_context.transferQueue.familyIndex)
-        vkGetDeviceQueue(vk_context.device, vk_context.transferQueue.familyIndex, 0, &vk_context.transferQueue.queue);
-    else
-        vk_context.transferQueue.queue = vk_context.graphicsQueue.queue;
+    if (vk_context.graphicsQueue.familyIndex != vk_context.transferQueue.familyIndex) {
+    	Sys_Printf("Separate graphics and transfer queue\n");
+    	vkGetDeviceQueue(vk_context.device, vk_context.transferQueue.familyIndex, 0, &vk_context.transferQueue.queue);
+    }
+    else {
+    	Sys_Printf("Graphics and transfer queue are shared\n");
+    	vk_context.transferQueue.queue = vk_context.graphicsQueue.queue;
+    }
 
     VKFREE(deviceQueueCreateInfos);
     VKFREE(queueFamily);
@@ -1567,7 +1586,7 @@ static void VK_CreateFence(VKFence_t *fence, bool signaled)
 /**
  * 创建命令缓冲区
  */
-static void VK_CreateCommandBuffers(VKCommandPool_t *commandPool)
+static void VK_CreateCommandBuffers(VKCommandPool_t *commandPool, uint32_t queueIndex)
 {
     VkCommandBufferAllocateInfo allocateInfo;
     VKZERO(allocateInfo);
@@ -1583,6 +1602,8 @@ static void VK_CreateCommandBuffers(VKCommandPool_t *commandPool)
     for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
     {
     	commandPool->commandBuffers[i].commandBuffer = commandBuffers[i];
+    	commandPool->commandBuffers[i].queueFamilyIndex = queueIndex;
+		commandPool->commandBuffers[i].state = CBS_RESET;
     }
 }
 
@@ -1604,18 +1625,18 @@ static VkSemaphore VK_CreateSemaphore()
 /**
  * 创建命令池
  */
-void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence, bool createSemaphore)
+void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, bool createFence, int createSemaphore)
 {
     VkCommandPoolCreateInfo createInfo;
     VKZERO(createInfo);
     createInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    createInfo.queueFamilyIndex = usage == CU_TRANSFER ? vk_context.transferQueue.familyIndex : vk_context.graphicsQueue.familyIndex; // 队列簇索引
+    createInfo.queueFamilyIndex = usage == CU_TRANSFER ? vk_context.transferQueueFamilyIndex : vk_context.graphicsQueueFamilyIndex; // 队列簇索引
     createInfo.flags = reset ? VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT : 0;
 
     VkResult result = vkCreateCommandPool(vk_context.device, &createInfo, VKCONTEXT_ALLOCATOR, &commandPool->commandPool);
     HANDLE_VK_ERROR_EXIT(result, "vkCreateCommandPool");
 
-    VK_CreateCommandBuffers(commandPool);
+    VK_CreateCommandBuffers(commandPool, createInfo.queueFamilyIndex);
 
     if (createFence)
     {
@@ -1625,12 +1646,18 @@ void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, b
         }
     }
 
-    if (createSemaphore)
+    if (createSemaphore != SEMT_NONE)
     {
         for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
         {
-            commandPool->commandBuffers[i].semaphore.wait = VK_CreateSemaphore();
-            commandPool->commandBuffers[i].semaphore.sign = VK_CreateSemaphore();
+        	if (createSemaphore & SEMT_WAIT_BIT) {
+        		commandPool->commandBuffers[i].semaphore.semaphores[SEMT_WAIT] = VK_CreateSemaphore();
+        		commandPool->commandBuffers[i].semaphore.num |= SEMT_WAIT_BIT;
+        	}
+        	if (createSemaphore & SEMT_SIGNAL_BIT) {
+				commandPool->commandBuffers[i].semaphore.semaphores[SEMT_SIGNAL] = VK_CreateSemaphore();
+        		commandPool->commandBuffers[i].semaphore.num |= SEMT_SIGNAL_BIT;
+        	}
             commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_NONE;
         }
     }
@@ -1641,7 +1668,7 @@ void VK_CreateCommandPool(VKCommandPool_t *commandPool, int usage, bool reset, b
  */
 static void VK_CreateCommands()
 {
-    VK_CreateCommandPool(&vk_context.commandPool, CU_PRESENT, true, false, false);
+    VK_CreateCommandPool(&vk_context.commandPool, CU_PRESENT, true, false, SEMT_NONE);
 }
 
 /**
@@ -1673,40 +1700,22 @@ static void VK_CreateSemaphores()
 }
 
 /**
- * 触发信号量
+ * 触发一次信号量
  */
-void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer)
+void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer, int type)
 {
-	VkResult result;
+	assert(VK_NULL_HANDLE != commandBuffer->semaphore.semaphores[type]);
 
 	VK_WaitIdle();
 
-	result = vkResetCommandBuffer(commandBuffer->commandBuffer, 0);
-	HANDLE_VK_ERROR_EXIT(result, "vkResetCommandBuffer");
+	VK_BeginCommandBuffer(commandBuffer, true);
 
-	VkCommandBufferBeginInfo commandBufferBeginInfo;
-	VKZERO(commandBufferBeginInfo);
-	commandBufferBeginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-	commandBufferBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	VK_EndCommandBuffer(commandBuffer);
 
-	result = vkBeginCommandBuffer(commandBuffer->commandBuffer, &commandBufferBeginInfo);
-	HANDLE_VK_ERROR_EXIT(result, "vkBeginCommandBuffer");
-
-	result = vkEndCommandBuffer(commandBuffer->commandBuffer);
-	HANDLE_VK_ERROR_EXIT(result, "vkEndCommandBuffer");
-
-	VkSubmitInfo submitInfo;
-	VKZERO(submitInfo);
-	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-	submitInfo.commandBufferCount = 1;
-	submitInfo.pCommandBuffers = &commandBuffer->commandBuffer;
-	submitInfo.signalSemaphoreCount = 1;
-	submitInfo.pSignalSemaphores = &commandBuffer->semaphore.wait;
-
-	assert(commandBuffer->fence.state == FS_RESET);
-	result = vkQueueSubmit(vk_context.graphicsQueue.queue, 1, &submitInfo, commandBuffer->fence.fence);
-	HANDLE_VK_ERROR_EXIT(result, "vkQueueSubmit");
-	commandBuffer->fence.state = FS_SIGNALED;
+	VK_QueueSubmit(commandBuffer->queueFamilyIndex == vk_context.graphicsQueue.familyIndex ? &vk_context.graphicsQueue : &vk_context.transferQueue, commandBuffer,
+		0, NULL, NULL,
+		1, &commandBuffer->semaphore.semaphores[type],
+		&commandBuffer->fence);
 
 	VK_WaitFence(&commandBuffer->fence);
 
@@ -1872,6 +1881,7 @@ void VK_CreateBuffer(VKBuffer_t *ret, int usage, uint32_t size, bool map, bool f
 	ret->map = requiredFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 	ret->flush = requiredFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 	ret->usage = createInfo.usage;
+	ret->queueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 }
 
 void * VK_MapBuffer(VKBuffer_t *buffer, int offset, int size)
@@ -1879,7 +1889,7 @@ void * VK_MapBuffer(VKBuffer_t *buffer, int offset, int size)
     void *data;
     VkResult result;
 
-	assert(buffer->map);
+	VKASSERT(buffer->map);
 
     // 映射显存到内存
 #ifdef AMD_VULKAN_MEMORY_ALLOCATOR_H
@@ -1977,7 +1987,7 @@ void VK_InvalidateBuffer(VKBuffer_t *buffer, int offset, int size)
  */
 void VK_WriteBuffer(VKBuffer_t *buffer, const void *src, int offset, int size, void *ptr)
 {
-	assert(buffer->map);
+	VKASSERT(buffer->map);
 
 	bool needMap = !ptr;
 	if(needMap)
@@ -1994,7 +2004,7 @@ void VK_WriteBuffer(VKBuffer_t *buffer, const void *src, int offset, int size, v
  */
 void VK_ReadBuffer(VKBuffer_t *buffer, void *dst, int offset, int size, void *ptr)
 {
-    assert(buffer->map);
+    VKASSERT(buffer->map);
 
     bool needMap = !ptr;
     if(needMap)
@@ -2155,7 +2165,80 @@ void VK_BlitColorImage(VKImage_t *dstImage, const VKImage_t *srcImage)
 }
 
 /**
+ * 变更缓冲区队列族索引
+ * @param buffer 缓冲区
+ * @param offset 偏移
+ * @param size 大小
+ * @param oldQueueFamilyIndex 源队列族索引
+ * @param newQueueFamilyIndex 目标队列族索引
+ * @param flags 旗标
+ * @param srcCmd 释放的命令缓冲区
+ * @param dstCmd 获取的命令缓冲区
+ */
+void VK_MoveBufferQueueFamily(VKBuffer_t *buffer, int offset, int size, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, int flags, VkCommandBuffer srcCmd, VkCommandBuffer dstCmd)
+{
+	IDVK_CHECK_RENDERPASS_IDLE();
+
+	if(IDVK_TRANSFER_QUEUE_GRAPHICS)
+		return;
+
+	if(IDVK_TRANSFER_QUEUE_STANDALONE && buffer->queueFamilyIndex == VK_QUEUE_FAMILY_IGNORED)
+	{
+		buffer->queueFamilyIndex = newQueueFamilyIndex;
+		return;
+	}
+
+	const bool needMoveQueueFamily = IDVK_TRANSFER_QUEUE_STANDALONE // transfer queue is different from graphics queue
+		&& (buffer->queueFamilyIndex != VK_QUEUE_FAMILY_IGNORED && newQueueFamilyIndex != buffer->queueFamilyIndex) // queue family change
+		;
+	
+	if(!needMoveQueueFamily)
+		return;
+
+	uint32_t srcQueueFamilyIndex;
+
+	if (oldQueueFamilyIndex == VK_QUEUE_FAMILY_IGNORED)
+	{
+		VKASSERT(buffer->queueFamilyIndex != VK_QUEUE_FAMILY_IGNORED);
+		srcQueueFamilyIndex = buffer->queueFamilyIndex;
+	}
+	else
+	{
+		VKASSERT(buffer->queueFamilyIndex == oldQueueFamilyIndex);
+		srcQueueFamilyIndex = oldQueueFamilyIndex;
+	}
+
+	const VkAccessFlags accessFlags = buffer->usage == VK_BUFFER_USAGE_VERTEX_BUFFER_BIT ? VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT : VK_ACCESS_INDEX_READ_BIT;
+
+	VkBufferMemoryBarrier bufferMemoryBarrier;
+	VKZERO(bufferMemoryBarrier);
+	bufferMemoryBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	bufferMemoryBarrier.srcQueueFamilyIndex = srcQueueFamilyIndex;
+	bufferMemoryBarrier.dstQueueFamilyIndex = newQueueFamilyIndex;
+	bufferMemoryBarrier.buffer = buffer->buffer;
+	bufferMemoryBarrier.offset = offset;
+	bufferMemoryBarrier.size = size > 0 ? size : buffer->size;
+	bufferMemoryBarrier.srcAccessMask = accessFlags;
+
+	// release
+	vkCmdPipelineBarrier(srcCmd, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_PIPELINE_STAGE_NONE, 0, 0, NULL, 1, &bufferMemoryBarrier, 0, NULL);
+
+	// acquire
+	bufferMemoryBarrier.srcAccessMask = 0;
+	bufferMemoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdPipelineBarrier(dstCmd, VK_PIPELINE_STAGE_NONE, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 1, &bufferMemoryBarrier, 0, NULL);
+
+	buffer->queueFamilyIndex = newQueueFamilyIndex;
+}
+
+/**
  * 复制缓冲区到缓冲区
+ * @param dstBuffer 目标缓冲区
+ * @param srcBuffer 源缓冲区
+ * @param dstOffset 目标偏移
+ * @param offset 源偏移
+ * @param size 大小
+ * @param cmd 提交的命令缓冲区
  */
 void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, int dstOffset, int offset, int size, VkCommandBuffer cmd)
 {
@@ -2169,6 +2252,8 @@ void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, i
 
 	vkCmdCopyBuffer(cmd, srcBuffer->buffer, dstBuffer->buffer, 1, &bufferCopy);
 
+	const VkAccessFlags accessFlags = dstBuffer->usage == VK_BUFFER_USAGE_VERTEX_BUFFER_BIT ? VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT : VK_ACCESS_INDEX_READ_BIT;
+
 	VkBufferMemoryBarrier bufferMemoryBarrier;
 	VKZERO(bufferMemoryBarrier);
 	bufferMemoryBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
@@ -2178,15 +2263,84 @@ void VK_CopyBufferToBuffer(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, i
 	bufferMemoryBarrier.offset = dstOffset;
 	bufferMemoryBarrier.size = size;
 	bufferMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	if(dstBuffer->usage == VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT)
-		bufferMemoryBarrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-	else
-		bufferMemoryBarrier.dstAccessMask = VK_ACCESS_INDEX_READ_BIT;
+	bufferMemoryBarrier.dstAccessMask = accessFlags;
 	//bufferMemoryBarrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
 
 	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, NULL, 1, &bufferMemoryBarrier, 0, NULL);
 }
 
+void VK_CopyBufferToBuffer1(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, int dstOffset, int offset, int size, VkCommandBuffer cmd)
+{
+	IDVK_CHECK_RENDERPASS_IDLE();
+
+	VkBufferCopy bufferCopy;
+	//VKZERO(bufferCopy);
+	bufferCopy.srcOffset = offset;
+	bufferCopy.dstOffset = dstOffset;
+	bufferCopy.size = size;
+
+	vkCmdCopyBuffer(cmd, srcBuffer->buffer, dstBuffer->buffer, 1, &bufferCopy);
+}
+
+/**
+ * 复制缓冲区到缓冲区
+ */
+void VK_CopyBufferToBuffer2(VKBuffer_t *dstBuffer, const VKBuffer_t *srcBuffer, int dstOffset, int dstSize, int offset, int size, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, VkCommandBuffer cmd, VkCommandBuffer dstCmd)
+{
+	IDVK_CHECK_RENDERPASS_IDLE();
+
+	const bool needMoveQueueFamily = IDVK_TRANSFER_QUEUE_STANDALONE // transfer queue is different from graphics queue
+		&& newQueueFamilyIndex != VK_QUEUE_FAMILY_IGNORED // new queue family
+		&& (dstBuffer->queueFamilyIndex != VK_QUEUE_FAMILY_IGNORED && newQueueFamilyIndex != dstBuffer->queueFamilyIndex) // queue family change
+		;
+
+	VkBufferCopy bufferCopy;
+	//VKZERO(bufferCopy);
+	bufferCopy.srcOffset = offset;
+	bufferCopy.dstOffset = dstOffset;
+	bufferCopy.size = size;
+
+	vkCmdCopyBuffer(cmd, srcBuffer->buffer, dstBuffer->buffer, 1, &bufferCopy);
+
+	uint32_t srcQueueFamilyIndex;
+	uint32_t dstQueueFamilyIndex;
+	if (needMoveQueueFamily)
+	{
+		if (oldQueueFamilyIndex == VK_QUEUE_FAMILY_IGNORED)
+			srcQueueFamilyIndex = dstBuffer->queueFamilyIndex;
+		else
+			srcQueueFamilyIndex = oldQueueFamilyIndex;
+		dstQueueFamilyIndex = newQueueFamilyIndex;
+	}
+	else
+	{
+		srcQueueFamilyIndex = dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	}
+
+	const VkAccessFlags accessFlags = dstBuffer->usage == VK_BUFFER_USAGE_VERTEX_BUFFER_BIT ? VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT : VK_ACCESS_INDEX_READ_BIT;
+
+	VkBufferMemoryBarrier bufferMemoryBarrier;
+	VKZERO(bufferMemoryBarrier);
+	bufferMemoryBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	bufferMemoryBarrier.srcQueueFamilyIndex = srcQueueFamilyIndex;
+	bufferMemoryBarrier.dstQueueFamilyIndex = dstQueueFamilyIndex;
+	bufferMemoryBarrier.buffer = dstBuffer->buffer;
+	bufferMemoryBarrier.offset = dstOffset;
+	bufferMemoryBarrier.size = dstSize > 0 ? size : VK_WHOLE_SIZE;
+	bufferMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	bufferMemoryBarrier.dstAccessMask = accessFlags;
+	//bufferMemoryBarrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, NULL, 1, &bufferMemoryBarrier, 0, NULL);
+
+	if(newQueueFamilyIndex != VK_QUEUE_FAMILY_IGNORED && dstBuffer->queueFamilyIndex != newQueueFamilyIndex)
+		dstBuffer->queueFamilyIndex = newQueueFamilyIndex;
+
+	if (needMoveQueueFamily && VK_NULL_HANDLE != dstCmd)
+	{
+		vkCmdPipelineBarrier(dstCmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, NULL, 1, &bufferMemoryBarrier, 0, NULL);
+	}
+}
 
 /**
  * 复制缓冲区到纹理
@@ -2197,7 +2351,7 @@ void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset
 {
 	int layerCount = image->cubeMap ? 6 : 1;
 
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VKASSERT(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_HOST, cmd);
 
     if (!sizes || !offsets) // (mipLevels == 1)
@@ -2241,6 +2395,53 @@ void VK_CopyBufferToImage(VKImage_t *image, const VKBuffer_t *buffer, int offset
     }
 
     VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0, cmd);
+}
+
+void VK_CopyBufferToImage1(VKImage_t *image, const VKBuffer_t *buffer, int offset, int mipLevels, const int sizes[], const int offsets[], VkCommandBuffer cmd)
+{
+	int layerCount = image->cubeMap ? 6 : 1;
+
+    VKASSERT(image->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    if (!sizes || !offsets) // (mipLevels == 1)
+    {
+        VkBufferImageCopy bufferImageCopy;
+        VKZERO(bufferImageCopy);
+        bufferImageCopy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        bufferImageCopy.imageSubresource.mipLevel = 0;
+        bufferImageCopy.imageSubresource.baseArrayLayer = 0;
+        bufferImageCopy.imageSubresource.layerCount = layerCount;
+        bufferImageCopy.imageExtent.width = image->width;
+        bufferImageCopy.imageExtent.height = image->height;
+        bufferImageCopy.imageExtent.depth = 1;
+        bufferImageCopy.bufferOffset = offset;
+
+        vkCmdCopyBufferToImage(cmd, buffer->buffer, image->image,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                1, &bufferImageCopy);
+    }
+    else
+    {
+		VkBufferImageCopy *bufferImageCopy;
+        VKARRAY_ALLOC2(VkBufferImageCopy, bufferImageCopy, mipLevels);
+        for(int i = 0; i < mipLevels; i++)
+        {
+            VKZERO(bufferImageCopy[i]);
+            bufferImageCopy[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            bufferImageCopy[i].imageSubresource.mipLevel = i;
+            bufferImageCopy[i].imageSubresource.baseArrayLayer = 0;
+            bufferImageCopy[i].imageSubresource.layerCount = layerCount;
+            bufferImageCopy[i].imageExtent.width = sizes[i * 2];
+            bufferImageCopy[i].imageExtent.height = sizes[i * 2 + 1];
+            bufferImageCopy[i].imageExtent.depth = 1;
+            bufferImageCopy[i].bufferOffset = offset + offsets[i];
+        }
+
+		vkCmdCopyBufferToImage(cmd, buffer->buffer, image->image,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				mipLevels, bufferImageCopy);
+		VKFREE(bufferImageCopy);
+    }
 }
 
 /**
@@ -2383,6 +2584,7 @@ void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format,
     res->currentImageView = depth > 0 ? IA_DEPTH :IA_COLOR;
 	res->type = depth > 0 ? (stencil > 0 ? IA_DEPTH_STENCIL : IA_DEPTH) : IA_COLOR;
 	res->sampleCount = sampleCount;
+	res->queueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 
     // 创建图像视图
     VkImageViewType imageViewType = cubeMap ? VK_IMAGE_VIEW_TYPE_CUBE : (layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
@@ -2437,6 +2639,20 @@ void VK_WriteImageBuffer(VKImage_t *image, VKBuffer_t *buffer, int offset, int o
     }
 }
 
+void VK_WriteImageBuffer1(VKImage_t *image, VKBuffer_t *buffer, int offset, int offsets[], int sizes[], VkCommandBuffer cmd)
+{
+	if (image->mipLevels > 1)
+	{
+		// 复制数据到图像显存
+		VK_CopyBufferToImage1(image, buffer, offset, image->mipLevels, sizes, offsets, cmd);
+	}
+	else
+	{
+		// 复制数据到图像显存
+		VK_CopyBufferToImage1(image, buffer, offset, 1, NULL, NULL, cmd);
+	}
+}
+
 /**
  * 创建采样器
  * @param sampler
@@ -2482,36 +2698,47 @@ void VK_CreateSampler(VkSampler *sampler, bool minLinear, bool magLinear, bool m
 /**
  * 重置当前帧的命令缓冲区
  */
-static void VK_ResetCommandBuffer()
+void VK_ResetCommandBuffer(VKCommandBuffer_t *commandBuffer)
 {
     VkResult result;
 
-    result = vkResetCommandBuffer(vk_context.currentFrameCommandBuffer, 0);
+	VKASSERT(commandBuffer->state != CBS_RECORDING);
+    result = vkResetCommandBuffer(commandBuffer->commandBuffer, 0);
     HANDLE_VK_ERROR_EXIT(result, "vkResetCommandBuffer");
+	commandBuffer->state = CBS_RESET;
 }
 
-/**
- * 开始记录到当前帧的命令缓冲区
- */
-static void VK_BeginCommandBuffer()
+void VK_BeginCommandBuffer(VKCommandBuffer_t *commandBuffer, bool reset)
 {
     VkResult result;
 
-    if (vk_context.inCommandRecording)
-    {
-        common->Error("VK_BeginCommandBuffer: Vulkan main command buffer is beginning");
-        return;
-    }
+	if(reset)
+		VK_ResetCommandBuffer(commandBuffer);
 
-    VK_ResetCommandBuffer();
+	VKASSERT(commandBuffer->state == CBS_RESET);
 
     VkCommandBufferBeginInfo commandBufferBeginInfo;
     VKZERO(commandBufferBeginInfo);
     commandBufferBeginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     commandBufferBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-    result = vkBeginCommandBuffer(vk_context.currentFrameCommandBuffer, &commandBufferBeginInfo);
+    result = vkBeginCommandBuffer(commandBuffer->commandBuffer, &commandBufferBeginInfo);
     HANDLE_VK_ERROR_EXIT(result, "vkBeginCommandBuffer");
+	commandBuffer->state = CBS_RECORDING;
+}
+
+/**
+ * 开始记录到当前帧的命令缓冲区
+ */
+static void VK_BeginFrameCommandBuffer()
+{
+    if (vk_context.inCommandRecording)
+    {
+        common->Error("VK_BeginFrameCommandBuffer: Vulkan main command buffer is beginning");
+        return;
+    }
+
+	VK_BeginCommandBuffer(&vk_context.currentFrameCommand, true);
 
     vk_context.inCommandRecording = true;
 }
@@ -2519,25 +2746,35 @@ static void VK_BeginCommandBuffer()
 void VK_AddCommandSubmitSemaphore(VkSemaphore wait, VkSemaphore sign, VkPipelineStageFlags stage)
 {
 	VKLIST_ALLOC(VKSemaphorePair_t, vk_context.commandSubmitSemaphorePairs);
-	_vkc_value->wait = wait;
-	_vkc_value->sign = sign;
+	_vkc_value->semaphores[SEMT_WAIT] = wait;
+	_vkc_value->semaphores[SEMT_SIGNAL] = sign;
+	if (wait)
+		_vkc_value->num |= SEMT_WAIT_BIT;
+	if (sign)
+		_vkc_value->num |= SEMT_SIGNAL_BIT;
 	_vkc_value->stage = stage;
 }
 
-static int vk_FillCommandSubmitSemaphore(VkSemaphore waits[], VkSemaphore signs[], VkPipelineStageFlags stages[])
+static void vk_FillCommandSubmitSemaphore(int *numWaits, VkSemaphore waits[], VkPipelineStageFlags stages[], int *numSignals, VkSemaphore signs[])
 {
-	int num = 0;
+	int nums[SEMT_TOTAL] = { 0 };
 
 	VKLIST_FOREACH(VKSemaphorePair_t, vk_context.commandSubmitSemaphorePairs, i)
 	{
-		waits[num] = vk_context.commandSubmitSemaphorePairs.list[i].wait;
-		signs[num] = vk_context.commandSubmitSemaphorePairs.list[i].sign;
-		stages[num] = vk_context.commandSubmitSemaphorePairs.list[i].stage;
-		num++;
+		if (VK_NULL_HANDLE != vk_context.commandSubmitSemaphorePairs.list[i].semaphores[SEMT_WAIT]) {
+			waits[nums[SEMT_WAIT]] = vk_context.commandSubmitSemaphorePairs.list[i].semaphores[SEMT_WAIT];
+			stages[nums[SEMT_WAIT]] = vk_context.commandSubmitSemaphorePairs.list[i].stage;
+			nums[SEMT_WAIT]++;
+		}
+		if (VK_NULL_HANDLE != vk_context.commandSubmitSemaphorePairs.list[i].semaphores[SEMT_SIGNAL]) {
+			signs[nums[SEMT_SIGNAL]] = vk_context.commandSubmitSemaphorePairs.list[i].semaphores[SEMT_SIGNAL];
+			nums[SEMT_SIGNAL]++;
+		}
 	}
-	
+
+	*numWaits = nums[SEMT_WAIT];
+	*numSignals = nums[SEMT_SIGNAL];
 	vk_context.commandSubmitSemaphorePairs.num = 0;
-	return num;
 }
 
 /**
@@ -2545,52 +2782,49 @@ static int vk_FillCommandSubmitSemaphore(VkSemaphore waits[], VkSemaphore signs[
  */
 static void VK_SubmitCommand()
 {
-    VkResult result;
-
     VkSemaphore waitSemaphores[IDVK_QUEUE_SUBMIT_SIZE];
     VkSemaphore signalSemaphores[IDVK_QUEUE_SUBMIT_SIZE];
     VkPipelineStageFlags waitStages[IDVK_QUEUE_SUBMIT_SIZE];
 	waitSemaphores[0] = vk_context.currentFrameImageAvailableSemaphore;
 	signalSemaphores[0] = vk_context.currentFrameRenderFinishedSemaphore;
 	waitStages[0] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-	int num = 1;
+	int numWaits = 1;
+	int numSigns = 1;
 	if(vk_context.commandSubmitSemaphorePairs.num > 0)
-		num += vk_FillCommandSubmitSemaphore(waitSemaphores + 1, signalSemaphores + 1, waitStages + 1);
+		vk_FillCommandSubmitSemaphore(&numWaits, waitSemaphores + 1, waitStages + 1, &numSigns, signalSemaphores + 1);
 
-    VkSubmitInfo submitInfo;
-    VKZERO(submitInfo);
-    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.waitSemaphoreCount = num; // 等待的信号量数量
-    submitInfo.pWaitSemaphores = waitSemaphores; // 等待交换链图像准备完成的信号量
-    submitInfo.pWaitDstStageMask = waitStages;
-    submitInfo.signalSemaphoreCount = num; // 触发的信号量数量
-    submitInfo.pSignalSemaphores = signalSemaphores; // 触发渲染命令提交完成的信号量
-    submitInfo.commandBufferCount = 1; // 提交的命令缓冲区数量
-    submitInfo.pCommandBuffers = &vk_context.currentFrameCommandBuffer; // 提交的命令缓冲区
+	VK_QueueSubmit(&vk_context.graphicsQueue, &vk_context.currentFrameCommand,
+		numWaits, waitSemaphores, waitStages,
+		numSigns, signalSemaphores,
+		&vk_context.currentFrameInFlightFence);
+}
 
-	assert (vk_context.currentFrameInFlightFence.state == FS_RESET);
-    result = vkQueueSubmit(vk_context.graphicsQueue.queue, 1, &submitInfo, vk_context.currentFrameInFlightFence.fence);
-    HANDLE_VK_ERROR_EXIT(result, "vkQueueSubmit");
-	vk_context.currentFrameInFlightFence.state = FS_SIGNALED;
+void VK_EndCommandBuffer(VKCommandBuffer_t *commandBuffer)
+{
+	VKASSERT(commandBuffer->state == CBS_RECORDING);
+
+	VkResult result = vkEndCommandBuffer(commandBuffer->commandBuffer);
+	HANDLE_VK_ERROR_EXIT(result, "vkEndCommandBuffer");
+
+	commandBuffer->state = CBS_END;
 }
 
 /**
  * 结束记录当前帧的命令缓冲区
  */
-static void VK_EndCommandBuffer()
+static void VK_EndFrameCommandBuffer()
 {
     if (vk_context.inCommandRecording)
     {
         vk_context.inCommandRecording = false;
 
-        VkResult result = vkEndCommandBuffer(vk_context.currentFrameCommandBuffer);
-        HANDLE_VK_ERROR_EXIT(result, "vkEndCommandBuffer");
+		VK_EndCommandBuffer(&vk_context.currentFrameCommand);
 
         VK_SubmitCommand();
     }
     else
     {
-        common->Error("VK_EndCommandBuffer: Vulkan main command buffer is not beginning");
+        common->Error("VK_EndFrameCommandBuffer: Vulkan main command buffer is not beginning");
     }
 }
 
@@ -2783,7 +3017,7 @@ void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
 {
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VKASSERT(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_TOP, cmd);
 
     VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 0, cmd);
@@ -2869,7 +3103,7 @@ void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
 {
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
 
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VKASSERT(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, IFC_SRC_AT_TOP, cmd);
 
     VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 0, cmd);
@@ -2926,7 +3160,7 @@ static void VK_ResolveDepthStencilAttachmentImage(VKImage_t *image, int x, int y
 
 	if(vkCmdResolveImage2)
 	{
-        assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        VKASSERT(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
         VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_SRC_AT_TOP, cmd);
 
         VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
@@ -2979,7 +3213,7 @@ static void VK_ResolveDepthStencilAttachmentImage(VKImage_t *image, int x, int y
 	}
     else
     {
-        assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        VKASSERT(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 	    VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, aspectFlags, 0, cmd);
     }
 }
@@ -3000,10 +3234,10 @@ void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
     if (mask & IA_STENCIL)
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    VKASSERT(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_SRC_AT_TOP, cmd);
 
-    assert(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    VKASSERT(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, IFC_SRC_DEPTHSTENCIL_WRITE_ONLY, cmd);
 
     VkImageCopy imageCopy;
@@ -3052,7 +3286,7 @@ void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int widt
     if (mask & IA_STENCIL)
         aspectFlags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
-    assert(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    VKASSERT(image->layout == VK_IMAGE_LAYOUT_UNDEFINED || image->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     VK_ChangeImageLayout(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspectFlags, IFC_SRC_AT_TOP, cmd);
 
     VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, aspectFlags, 0, cmd);
@@ -3231,23 +3465,23 @@ void VK_Present()
  */
 static void VK_ResetSwapchainImageLayout() {
     if (VKDYNAMIC_RENDERING_ENABLED) {
-        assert(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VKASSERT(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VK_ChangeImageLayout(&vk_context.currentSwapchainImage, vk_context.currentSwapchainImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
-        assert(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        VKASSERT(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
         if (VKMSAA_ENABLED) {
-            assert(vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            VKASSERT(vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainMSAAImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             VK_ChangeImageLayout(&vk_context.currentSwapchainMSAAImage, vk_context.currentSwapchainMSAAImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
-            assert(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            VKASSERT(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
         }
     } else {
         vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // layout change by render pass
         if (VKMSAA_ENABLED) {
-            assert(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            VKASSERT(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
 
             vk_context.currentSwapchainMSAAImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -3280,7 +3514,7 @@ void VK_BeginFrame()
     // 重置当前帧的描述符池
     VK_ResetDescriptorPool();
     // 重置并开始当前帧的命令缓冲区
-    VK_BeginCommandBuffer();
+    VK_BeginFrameCommandBuffer();
     // 发送将交换链图像布局转为附件布局命令
     VK_ResetSwapchainImageLayout();
     // 重置为使用初始渲染通道
@@ -3300,7 +3534,7 @@ void VK_EndFrame()
     // 发送将交换链图像布局转为呈现布局命令
     VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0, vk_context.currentFrameCommandBuffer);
     // 结束当前使用的命令缓冲区
-    VK_EndCommandBuffer();
+    VK_EndFrameCommandBuffer();
     // 呈现
     VK_Present();
     // 切换下个帧
@@ -3311,16 +3545,16 @@ void VK_EndFrame()
 
 void VK_ResumeFrame()
 {
-	assert(vk_context.inRenderFrame);
+	VKASSERT(vk_context.inRenderFrame);
     // 重置并开始当前帧的命令缓冲区
-    VK_BeginCommandBuffer();
+    VK_BeginFrameCommandBuffer();
 }
 
 void VK_PauseFrame(bool sync)
 {
-	assert(vk_context.inRenderFrame);
+	VKASSERT(vk_context.inRenderFrame);
     // 结束当前使用的命令缓冲区
-    VK_EndCommandBuffer();
+    VK_EndFrameCommandBuffer();
 	// 
 	if(sync)
 		VK_WaitFrameFence();
@@ -3328,8 +3562,8 @@ void VK_PauseFrame(bool sync)
 
 void VK_FinishFrame()
 {
-	assert(vk_context.inRenderFrame);
-	assert(!vk_context.inCommandRecording);
+	VKASSERT(vk_context.inRenderFrame);
+	VKASSERT(!vk_context.inCommandRecording);
     // 呈现
     VK_Present();
     // 切换下个帧
@@ -3706,7 +3940,7 @@ int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFea
  */
 void VK_CreateQueryPool(VKQueryPool_t *query, int queryType, int num)
 {
-	assert(num > 0);
+	VKASSERT(num > 0);
 
 	VkQueryPoolCreateInfo createInfo;
 	VKZERO(createInfo);
@@ -3950,8 +4184,8 @@ void VK_SwapImage(VKHandle_t a, VKHandle_t b)
 void VK_MoveBuffer(VKHandle_t src, VKHandle_t dst)
 {
     // src and dst must allocated
-    assert (VKPOOL_SLOT_NOT_EMPTY(VKBuffer_t, vk_context.buffers, src));
-    assert (VKPOOL_SLOT_NOT_EMPTY(VKBuffer_t, vk_context.buffers, dst));
+    VKASSERT (VKPOOL_SLOT_NOT_EMPTY(VKBuffer_t, vk_context.buffers, src));
+    VKASSERT (VKPOOL_SLOT_NOT_EMPTY(VKBuffer_t, vk_context.buffers, dst));
 
     memcpy( vk_context.buffers.list[dst], vk_context.buffers.list[src], sizeof(*vk_context.buffers.list[src]));
     VKPTRZERO(vk_context.buffers.list[src]);
@@ -3965,8 +4199,8 @@ void VK_MoveBuffer(VKHandle_t src, VKHandle_t dst)
 void VK_MoveImage(VKHandle_t src, VKHandle_t dst)
 {
     // src and dst must allocated
-    assert (VKPOOL_SLOT_NOT_EMPTY(VKImage_t, vk_context.images, src));
-    assert (VKPOOL_SLOT_NOT_EMPTY(VKImage_t, vk_context.images, dst));
+    VKASSERT (VKPOOL_SLOT_NOT_EMPTY(VKImage_t, vk_context.images, src));
+    VKASSERT (VKPOOL_SLOT_NOT_EMPTY(VKImage_t, vk_context.images, dst));
 
     memcpy( vk_context.images.list[dst], vk_context.images.list[src], sizeof(*vk_context.images.list[src]));
     VKPTRZERO(vk_context.images.list[src]);
@@ -4448,10 +4682,10 @@ static void VK_DestroyFence(VKFence_t *fence)
  */
 static void VK_DestroySemaphorePair(VKSemaphorePair_t *pair)
 {
-	if(VK_NULL_HANDLE != pair->wait)
-		vkDestroySemaphore(vk_context.device, pair->wait, VKCONTEXT_ALLOCATOR);
-	if(VK_NULL_HANDLE != pair->sign)
-		vkDestroySemaphore(vk_context.device, pair->sign, VKCONTEXT_ALLOCATOR);
+	for (int i = 0; i < SEMT_TOTAL; i++) {
+		if(VK_NULL_HANDLE != pair->semaphores[i])
+			vkDestroySemaphore(vk_context.device, pair->semaphores[i], VKCONTEXT_ALLOCATOR);
+	}
     VKPTRZERO(pair);
 }
 
@@ -4652,7 +4886,7 @@ void VK_FreeImage(VKHandle_t handle)
     if (handle == VKHANDLE_INVALID)
         return;
 
-    assert(vk_context.images.list);
+    VKASSERT(vk_context.images.list);
 
     image = vk_context.images.list[handle];
 
@@ -4745,7 +4979,7 @@ void VK_FreeBuffer(VKHandle_t handle)
     if (handle == VKHANDLE_INVALID)
         return;
 
-    assert(vk_context.buffers.list);
+    VKASSERT(vk_context.buffers.list);
 
     buffer = vk_context.buffers.list[handle];
 
@@ -4846,7 +5080,7 @@ void VK_FreeQueryPool(VKHandle_t handle)
     if (handle == VKHANDLE_INVALID)
         return;
 
-    assert(vk_context.querys.list);
+    VKASSERT(vk_context.querys.list);
 
     query = vk_context.querys.list[handle];
 
@@ -5104,24 +5338,24 @@ void VK_RecreateNewSwapchain()
     VK_CreateSwapchainFramebuffers();
 }
 
-void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectFlags, int flags, VkCommandBuffer cmd)
+/**
+ * 推导图像内存屏障的源/目标的内存访问和管线阶段
+ * @param srcLayout 旧的图像布局
+ * @param newLayout 新的图像布局
+ * @param flags 旗标
+ * @param srcAccessRet 返回源内存访问
+ * @param dstAccessRet 返回目标内存访问
+ * @param srcStagesRet 返回源管线阶段
+ * @param dstStagesRet 返回目标管线阶段
+ */
+static void VK_ImageStageAccessFlags(VkImageLayout srcLayout, VkImageLayout newLayout, int flags, VkAccessFlags *srcAccessRet, VkAccessFlags *dstAccessRet, VkPipelineStageFlags *srcStagesRet, VkPipelineStageFlags *dstStagesRet)
 {
-	IDVK_CHECK_RENDERPASS_IDLE();
-
-	if(image->layout == newLayout)
-		return;
-
-	assert(image->layout == oldLayout);
-
-    if (aspectFlags == 0)
-        aspectFlags = image->aspectFlags;
-
     VkAccessFlags srcAccess = 0; // 等待的写入操作
     VkAccessFlags dstAccess = 0; // 之后的读取操作
 	VkPipelineStageFlags srcStages = 0;
 	VkPipelineStageFlags dstStages = 0;
 
-	switch(image->layout)
+	switch(srcLayout)
 	{
 		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: // 源布局是颜色附件
 	        if (flags & IFC_SRC_AT_TOP)
@@ -5241,6 +5475,126 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 			break;
 	}
 
+	*srcAccessRet = srcAccess;
+	*dstAccessRet = dstAccess;
+	*srcStagesRet = srcStages;
+	*dstStagesRet = dstStages;
+}
+
+/**
+ * 变更图像队列族索引
+ * @param image 图像
+ * @param oldLayout 之前的图像布局
+ * @param newLayout 新的图像布局
+ * @param oldQueueFamilyIndex 源队列族索引
+ * @param newQueueFamilyIndex 目标队列族索引
+ * @param flags 旗标
+ * @param srcCmd 释放的命令缓冲区
+ * @param dstCmd 获取的命令缓冲区
+ */
+void VK_MoveImageQueueFamily(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, int flags, VkCommandBuffer srcCmd, VkCommandBuffer dstCmd)
+{
+	IDVK_CHECK_RENDERPASS_IDLE();
+
+	if(IDVK_TRANSFER_QUEUE_GRAPHICS)
+		return;
+
+	if(IDVK_TRANSFER_QUEUE_STANDALONE && image->queueFamilyIndex == VK_QUEUE_FAMILY_IGNORED)
+	{
+		image->queueFamilyIndex = newQueueFamilyIndex;
+		return;
+	}
+
+	const bool needMoveQueueFamily = IDVK_TRANSFER_QUEUE_STANDALONE // transfer queue is different from graphics queue
+		&& (image->queueFamilyIndex != VK_QUEUE_FAMILY_IGNORED && newQueueFamilyIndex != image->queueFamilyIndex) // queue family change
+		;
+	
+	if(!needMoveQueueFamily)
+		return;
+
+	uint32_t srcQueueFamilyIndex;
+
+	if (oldQueueFamilyIndex == VK_QUEUE_FAMILY_IGNORED)
+	{
+		VKASSERT(image->queueFamilyIndex != VK_QUEUE_FAMILY_IGNORED);
+		srcQueueFamilyIndex = image->queueFamilyIndex;
+	}
+	else
+	{
+		VKASSERT(image->queueFamilyIndex == oldQueueFamilyIndex);
+		srcQueueFamilyIndex = oldQueueFamilyIndex;
+	}
+
+	VkAccessFlags srcAccess = 0; // 等待的写入操作
+	VkAccessFlags dstAccess = 0; // 之后的读取操作
+	VkPipelineStageFlags srcStages = 0;
+	VkPipelineStageFlags dstStages = 0;
+
+	VK_ImageStageAccessFlags(oldLayout, newLayout, flags, &srcAccess, &dstAccess, &srcStages, &dstStages);
+
+	int layerCount = image->cubeMap ? 6 : image->layers;
+
+	VkImageSubresourceRange subresourceRange;
+	//VKZERO(subresourceRange);
+	subresourceRange.aspectMask = image->aspectFlags;
+	subresourceRange.baseMipLevel = 0;
+	subresourceRange.levelCount = image->mipLevels;
+	subresourceRange.baseArrayLayer = 0;
+	subresourceRange.layerCount = layerCount;
+
+	VkImageMemoryBarrier imageMemoryBarrier;
+	VKZERO(imageMemoryBarrier);
+	imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+	imageMemoryBarrier.srcQueueFamilyIndex = srcQueueFamilyIndex;
+	imageMemoryBarrier.dstQueueFamilyIndex = newQueueFamilyIndex;
+	imageMemoryBarrier.image = image->image;
+	imageMemoryBarrier.subresourceRange = subresourceRange;
+	imageMemoryBarrier.srcAccessMask = srcAccess;
+	imageMemoryBarrier.dstAccessMask = 0;
+	imageMemoryBarrier.oldLayout = image->layout;
+	imageMemoryBarrier.newLayout = newLayout;
+
+	// release
+	vkCmdPipelineBarrier(srcCmd,
+			srcStages, VK_PIPELINE_STAGE_NONE,
+			0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
+
+	// acquire
+	imageMemoryBarrier.srcAccessMask = 0;
+	imageMemoryBarrier.dstAccessMask = dstAccess;
+	vkCmdPipelineBarrier(dstCmd, VK_PIPELINE_STAGE_NONE, dstStages, 0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
+
+	image->queueFamilyIndex = newQueueFamilyIndex;
+}
+
+/**
+ * 变更图像布局
+ * @param image 图像
+ * @param oldLayout 当前布局
+ * @param newLayout 目标布局
+ * @param aspectFlags 0 = 使用图像的
+ * @param flags 额外旗标
+ * @param cmd 提交的命令缓冲区
+ */
+void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectFlags, int flags, VkCommandBuffer cmd)
+{
+	//IDVK_CHECK_RENDERPASS_IDLE();
+
+	if(image->layout == newLayout)
+		return;
+
+	VKASSERT(image->layout == oldLayout);
+
+    if (aspectFlags == 0)
+        aspectFlags = image->aspectFlags;
+
+    VkAccessFlags srcAccess = 0; // 等待的写入操作
+    VkAccessFlags dstAccess = 0; // 之后的读取操作
+	VkPipelineStageFlags srcStages = 0;
+	VkPipelineStageFlags dstStages = 0;
+
+	VK_ImageStageAccessFlags(image->layout, newLayout, flags, &srcAccess, &dstAccess, &srcStages, &dstStages);
+
 	int layerCount = image->cubeMap ? 6 : image->layers;
 
     VkImageSubresourceRange subresourceRange;
@@ -5269,6 +5623,120 @@ void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayo
 			0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
 
 	image->layout = newLayout;
+}
+
+void VK_ChangeImageLayout2(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, VkImageAspectFlags aspectFlags, int flags, VkCommandBuffer cmd)
+{
+	IDVK_CHECK_RENDERPASS_IDLE();
+
+	if(image->layout == newLayout // layout not change
+			&& (IDVK_TRANSFER_QUEUE_GRAPHICS // in same queue family
+				|| newQueueFamilyIndex == VK_QUEUE_FAMILY_IGNORED // not set new queue family
+				|| image->queueFamilyIndex == newQueueFamilyIndex) // queue family not change
+			)
+		return;
+
+	VKASSERT(image->layout == oldLayout);
+
+	const bool needMoveQueueFamily = IDVK_TRANSFER_QUEUE_STANDALONE // transfer queue is different from graphics queue
+		&& newQueueFamilyIndex != VK_QUEUE_FAMILY_IGNORED // new queue family
+		&& (image->queueFamilyIndex != VK_QUEUE_FAMILY_IGNORED && newQueueFamilyIndex != image->queueFamilyIndex) // queue family change
+		;
+
+	uint32_t srcQueueFamilyIndex;
+	uint32_t dstQueueFamilyIndex;
+	if (needMoveQueueFamily)
+	{
+		if (oldQueueFamilyIndex == VK_QUEUE_FAMILY_IGNORED)
+			srcQueueFamilyIndex = image->queueFamilyIndex;
+		else
+			srcQueueFamilyIndex = oldQueueFamilyIndex;
+		dstQueueFamilyIndex = newQueueFamilyIndex;
+	}
+	else
+	{
+		srcQueueFamilyIndex = dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	}
+
+	if (aspectFlags == 0)
+		aspectFlags = image->aspectFlags;
+
+	VkAccessFlags srcAccess = 0; // 等待的写入操作
+	VkAccessFlags dstAccess = 0; // 之后的读取操作
+	VkPipelineStageFlags srcStages = 0;
+	VkPipelineStageFlags dstStages = 0;
+
+	VK_ImageStageAccessFlags(image->layout, newLayout, flags, &srcAccess, &dstAccess, &srcStages, &dstStages);
+
+	int layerCount = image->cubeMap ? 6 : image->layers;
+
+	VkImageSubresourceRange subresourceRange;
+	//VKZERO(subresourceRange);
+	subresourceRange.aspectMask = aspectFlags;
+	subresourceRange.baseMipLevel = 0;
+	subresourceRange.levelCount = image->mipLevels;
+	subresourceRange.baseArrayLayer = 0;
+	subresourceRange.layerCount = layerCount;
+
+	VkImageMemoryBarrier imageMemoryBarrier;
+	VKZERO(imageMemoryBarrier);
+	imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+	imageMemoryBarrier.srcQueueFamilyIndex = srcQueueFamilyIndex;
+	imageMemoryBarrier.dstQueueFamilyIndex = dstQueueFamilyIndex;
+	imageMemoryBarrier.image = image->image;
+	imageMemoryBarrier.subresourceRange = subresourceRange;
+	imageMemoryBarrier.srcAccessMask = srcAccess;
+	imageMemoryBarrier.dstAccessMask = dstAccess;
+	imageMemoryBarrier.oldLayout = image->layout;
+	imageMemoryBarrier.newLayout = newLayout;
+
+	vkCmdPipelineBarrier(cmd,
+			srcStages,
+			dstStages,
+			0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
+
+	image->layout = newLayout;
+
+	if(newQueueFamilyIndex != VK_QUEUE_FAMILY_IGNORED && image->queueFamilyIndex != newQueueFamilyIndex)
+		image->queueFamilyIndex = newQueueFamilyIndex;
+}
+
+/**
+ * 提交命令缓冲区到队列
+ * @param queue 队列
+ * @param commandBuffer 命令缓冲区
+ * @param numWaits 等待信号量的数量
+ * @param waitSemaphores 等待的信号量
+ * @param waitStages 等待的管线阶段
+ * @param numSignals 触发信号量的数量
+ * @param signalSemaphores 触发的信号量
+ * @param fence 栅栏
+ */
+void VK_QueueSubmit(const VKQueue_t *queue, VKCommandBuffer_t *commandBuffer, int numWaits, const VkSemaphore *waitSemaphores, const VkPipelineStageFlags *waitStages, int numSignals, const VkSemaphore *signalSemaphores, VKFence_t *fence)
+{
+    VkResult result;
+
+	VKASSERT(commandBuffer->state == CBS_END);
+	VKASSERT(!fence || fence->state == FS_RESET);
+	VKASSERT(commandBuffer->queueFamilyIndex == queue->familyIndex);
+
+	VkSubmitInfo submitInfo;
+	VKZERO(submitInfo);
+	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	submitInfo.waitSemaphoreCount = numWaits; // 等待的信号量数量
+	submitInfo.pWaitSemaphores = waitSemaphores; // 等待交换链图像准备完成的信号量
+	submitInfo.pWaitDstStageMask = waitStages;
+	submitInfo.signalSemaphoreCount = numSignals; // 触发的信号量数量
+	submitInfo.pSignalSemaphores = signalSemaphores; // 触发渲染命令提交完成的信号量
+	submitInfo.commandBufferCount = 1; // 提交的命令缓冲区数量
+	submitInfo.pCommandBuffers = &commandBuffer->commandBuffer; // 提交的命令缓冲区
+
+	result = vkQueueSubmit(queue->queue, 1, &submitInfo, fence ? fence->fence : VK_NULL_HANDLE);
+	HANDLE_VK_ERROR_EXIT(result, "vkQueueSubmit");
+
+	commandBuffer->state = CBS_SUBMITTED;
+	if (fence)
+		fence->state = FS_SIGNALED;
 }
 
 char * VK_DebugContext(void)
