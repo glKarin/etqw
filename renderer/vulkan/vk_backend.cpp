@@ -1044,19 +1044,35 @@ static void R_VK_InitBackend()
 		VKCommandPool_t *commandPool;
 		VKHandle_t handle = VK_AllocCommandPool(&commandPool);
 		VK_CreateCommandPool(commandPool, CU_PRESENT, true, true, SEMT_ALL);
-		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "graphicsQueueFamily::%d::commandPool", handle);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "graphicsToTransferQueueFamily::%d::commandPool", handle);
 
 		for (int i = 0; i < NUM_INFLIGHT_FRAME; i++) {
-			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i].commandBuffer, "graphicsQueueFamily::%d::commandBuffer%d", handle, i);
-			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "graphicsQueueFamily::%d::fence%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i].commandBuffer, "graphicsToTransferQueueFamily::%d::commandBuffer%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "graphicsToTransferQueueFamily::%d::fence%d", handle, i);
 
-			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_WAIT], "graphicsQueueFamily::%d::wait_semaphore%d", handle, i);
-			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_SIGNAL], "graphicsQueueFamily::%d::signal_semaphore%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_WAIT], "graphicsToTransferQueueFamily::%d::wait_semaphore%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_SIGNAL], "graphicsToTransferQueueFamily::%d::signal_semaphore%d", handle, i);
 
 			commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
 			VK_SignalSemaphore(&commandPool->commandBuffers[i], SEMT_WAIT);
 		}
-		vk_backend.graphicsQueueFamilyCmd = commandPool;
+		vk_backend.graphicsToTransferQueueFamilyCmd = commandPool;
+
+		handle = VK_AllocCommandPool(&commandPool);
+		VK_CreateCommandPool(commandPool, CU_PRESENT, true, true, SEMT_ALL);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "transferToGraphicsQueueFamily::%d::commandPool", handle);
+
+		for (int i = 0; i < NUM_INFLIGHT_FRAME; i++) {
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)commandPool->commandBuffers[i].commandBuffer, "transferToGraphicsQueueFamily::%d::commandBuffer%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "transferToGraphicsQueueFamily::%d::fence%d", handle, i);
+
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_WAIT], "transferToGraphicsQueueFamily::%d::wait_semaphore%d", handle, i);
+			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_SIGNAL], "transferToGraphicsQueueFamily::%d::signal_semaphore%d", handle, i);
+
+			commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+			VK_SignalSemaphore(&commandPool->commandBuffers[i], SEMT_WAIT);
+		}
+		vk_backend.transferToGraphicsQueueFamilyCmd = commandPool;
 	}
 }
 
@@ -1135,27 +1151,60 @@ void R_VK_Shutdown()
 #endif
 }
 
-static void R_VK_BeginGraphicsQueueFamilyCommandBuffer() {
-	if (vk_backend.currentGraphicsQueueFamilyCommand.state == CBS_RECORDING)
+static void R_VK_BeginGraphicsToTransferQueueFamilyCommandBuffer() {
+	if (vk_backend.currentGraphicsToTransferQueueFamilyCommand.state == CBS_RECORDING)
 		return;
 
-	VK_WaitFence(&vk_backend.currentGraphicsQueueFamilyCommand.fence);
-	VK_BeginCommandBuffer(&vk_backend.currentGraphicsQueueFamilyCommand, true);
+	VK_WaitFence(&vk_backend.currentGraphicsToTransferQueueFamilyCommand.fence);
+	VK_BeginCommandBuffer(&vk_backend.currentGraphicsToTransferQueueFamilyCommand, true);
 }
 
-static void R_VK_EndGraphicsQueueFamilyCommandBuffer() {
+static void R_VK_EndGraphicsToTransferQueueFamilyCommandBuffer() {
 	if (IDVK_TRANSFER_QUEUE_GRAPHICS)
 		return;
 
-	if (vk_backend.currentGraphicsQueueFamilyCommand.state != CBS_RECORDING)
+	if (vk_backend.currentGraphicsToTransferQueueFamilyCommand.state != CBS_RECORDING)
 		return;
 
-	VK_EndCommandBuffer(&vk_backend.currentGraphicsQueueFamilyCommand);
+	VK_EndCommandBuffer(&vk_backend.currentGraphicsToTransferQueueFamilyCommand);
 
-	VK_QueueSubmit(&vk_context.graphicsQueue, &vk_backend.currentGraphicsQueueFamilyCommand,
-		1, &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.semaphores[SEMT_WAIT], &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.stage,
-		1, &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.semaphores[SEMT_SIGNAL],
-		&vk_backend.currentGraphicsQueueFamilyCommand.fence);
+	VK_QueueSubmit(&vk_context.graphicsQueue, &vk_backend.currentGraphicsToTransferQueueFamilyCommand,
+		1, &vk_backend.currentGraphicsToTransferQueueFamilyCommand.semaphore.semaphores[SEMT_WAIT], &vk_backend.currentGraphicsToTransferQueueFamilyCommand.semaphore.stage,
+		1, &vk_backend.currentGraphicsToTransferQueueFamilyCommand.semaphore.semaphores[SEMT_SIGNAL],
+		&vk_backend.currentGraphicsToTransferQueueFamilyCommand.fence);
+}
+
+static void R_VK_BeginTransferToGraphicsQueueFamilyCommandBuffer() {
+	if (vk_backend.currentTransferToGraphicsQueueFamilyCommand.state == CBS_RECORDING)
+		return;
+
+	VK_WaitFence(&vk_backend.currentTransferToGraphicsQueueFamilyCommand.fence);
+	VK_BeginCommandBuffer(&vk_backend.currentTransferToGraphicsQueueFamilyCommand, true);
+}
+
+static void R_VK_EndTransferToGraphicsQueueFamilyCommandBuffer() {
+	if (IDVK_TRANSFER_QUEUE_GRAPHICS)
+		return;
+
+	if (vk_backend.currentTransferToGraphicsQueueFamilyCommand.state != CBS_RECORDING)
+		return;
+
+	VK_EndCommandBuffer(&vk_backend.currentTransferToGraphicsQueueFamilyCommand);
+
+	int waitSemaphoreCount = 1;
+	VkSemaphore waitSemaphores[1] = {
+		vk_buffer.stagingUploadBuffer.currentStagingSemaphore.semaphores[SEMT_SIGNAL],
+	};
+	VkPipelineStageFlags waitStages[1] = {
+		vk_buffer.stagingUploadBuffer.currentStagingSemaphore.stage,
+	};
+
+	VK_AddCommandSubmitSemaphore(vk_buffer.stagingUploadBuffer.currentStagingSemaphore.semaphores[SEMT_SIGNAL], vk_buffer.stagingUploadBuffer.currentStagingSemaphore.semaphores[SEMT_WAIT], vk_buffer.stagingUploadBuffer.currentStagingSemaphore.stage);
+
+	VK_QueueSubmit(&vk_context.graphicsQueue, &vk_backend.currentTransferToGraphicsQueueFamilyCommand,
+		waitSemaphoreCount, waitSemaphores, waitStages,
+		1, &vk_backend.currentTransferToGraphicsQueueFamilyCommand.semaphore.semaphores[SEMT_SIGNAL],
+		&vk_backend.currentTransferToGraphicsQueueFamilyCommand.fence);
 }
 
 /**
@@ -1172,8 +1221,8 @@ static void R_VK_ImageToTransferQueue(VKImage_t *image)
 	}
 	else if(VKQUEUE_FAMILY_IS_GRAPHICS(image->queueFamilyIndex))
 	{
-		R_VK_BeginGraphicsQueueFamilyCommandBuffer();
-		VK_MoveImageQueueFamily(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, image->queueFamilyIndex, vk_context.transferQueueFamilyIndex, 0, vk_backend.currentGraphicsQueueFamilyCommandBuffer, vk_buffer.currentStagingWriteCommandBuffer);
+		R_VK_BeginGraphicsToTransferQueueFamilyCommandBuffer();
+		VK_MoveImageQueueFamily(image, image->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, image->queueFamilyIndex, vk_context.transferQueueFamilyIndex, 0, vk_backend.currentGraphicsToTransferQueueFamilyCommandBuffer, vk_buffer.currentStagingWriteCommandBuffer);
 	}
 	else
 	{
@@ -1192,7 +1241,8 @@ static void R_VK_ImageToGraphicsQueue(VKImage_t *image)
 	}
 	else if(VKQUEUE_FAMILY_IS_TRANSFER(image->queueFamilyIndex))
 	{
-		VK_MoveImageQueueFamily(image, image->layout, image->samplerLayout, image->queueFamilyIndex, vk_context.graphicsQueueFamilyIndex, 0, vk_buffer.currentStagingWriteCommandBuffer, vk_context.currentFrameCommandBuffer);
+		R_VK_BeginTransferToGraphicsQueueFamilyCommandBuffer();
+		VK_MoveImageQueueFamily(image, image->layout, image->samplerLayout, image->queueFamilyIndex, vk_context.graphicsQueueFamilyIndex, 0, vk_buffer.currentStagingWriteCommandBuffer, vk_backend.currentTransferToGraphicsQueueFamilyCommandBuffer);
 	}
 	else
 	{
@@ -1211,8 +1261,8 @@ static void R_VK_BufferToTransferQueue(VKBuffer_t *buffer)
 	}
 	else if(VKQUEUE_FAMILY_IS_GRAPHICS(buffer->queueFamilyIndex))
 	{
-		R_VK_BeginGraphicsQueueFamilyCommandBuffer();
-		VK_MoveBufferQueueFamily(buffer, 0, buffer->size, buffer->queueFamilyIndex, vk_context.transferQueueFamilyIndex, 0, vk_backend.currentGraphicsQueueFamilyCommandBuffer, vk_buffer.currentStagingWriteCommandBuffer);
+		R_VK_BeginGraphicsToTransferQueueFamilyCommandBuffer();
+		VK_MoveBufferQueueFamily(buffer, 0, buffer->size, buffer->queueFamilyIndex, vk_context.transferQueueFamilyIndex, 0, vk_backend.currentGraphicsToTransferQueueFamilyCommandBuffer, vk_buffer.currentStagingWriteCommandBuffer);
 	}
 	else
 	{
@@ -1231,7 +1281,8 @@ static void R_VK_BufferToGraphicsQueue(VKBuffer_t *buffer)
 	}
 	else if(VKQUEUE_FAMILY_IS_TRANSFER(buffer->queueFamilyIndex))
 	{
-		VK_MoveBufferQueueFamily(buffer, 0, buffer->size, buffer->queueFamilyIndex, vk_context.graphicsQueueFamilyIndex, 0, vk_buffer.currentStagingWriteCommandBuffer, vk_context.currentFrameCommandBuffer);
+		R_VK_BeginTransferToGraphicsQueueFamilyCommandBuffer();
+		VK_MoveBufferQueueFamily(buffer, 0, buffer->size, buffer->queueFamilyIndex, vk_context.graphicsQueueFamilyIndex, 0, vk_buffer.currentStagingWriteCommandBuffer, vk_backend.currentTransferToGraphicsQueueFamilyCommandBuffer);
 	}
 	else
 	{
@@ -1710,7 +1761,7 @@ void R_VK_DestroyBuffer(VKHandle_t handle)
 	*_vkc_value = handle;
 }
 
-void R_VK_BeginRenderPass(void)
+void R_VK_BeginRenderPass()
 {
 	if(VKDYNAMIC_RENDERING_ENABLED)
 		VK_BeginRendering();
@@ -1718,7 +1769,7 @@ void R_VK_BeginRenderPass(void)
 		VK_BeginRenderPass();
 }
 
-void R_VK_EndRenderPass(void)
+void R_VK_EndRenderPass()
 {
 	if(VKDYNAMIC_RENDERING_ENABLED)
 		VK_EndRendering();
@@ -1788,10 +1839,13 @@ void R_VK_EndFrame()
 	R_VK_HandleLoadImageList();
 
 	// 提交队列族索引转交的命令缓冲区
-	R_VK_EndGraphicsQueueFamilyCommandBuffer();
+	R_VK_EndGraphicsToTransferQueueFamilyCommandBuffer();
 
 	// 提交该帧要用到的临时缓冲区
 	R_VK_VertexCacheEndFrame();
+
+	// 提交队列族索引转交的命令缓冲区
+	R_VK_EndTransferToGraphicsQueueFamilyCommandBuffer();
 
 	// 上下文结束本帧
 	VK_EndFrame();

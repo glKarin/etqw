@@ -1719,6 +1719,8 @@ void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer, int type)
 
 	VK_WaitFence(&commandBuffer->fence);
 
+	VK_ResetCommandBuffer(commandBuffer);
+
 	VK_WaitIdle();
 }
 
@@ -5550,19 +5552,20 @@ void VK_MoveImageQueueFamily(VKImage_t *image, VkImageLayout oldLayout, VkImageL
 	imageMemoryBarrier.image = image->image;
 	imageMemoryBarrier.subresourceRange = subresourceRange;
 	imageMemoryBarrier.srcAccessMask = srcAccess;
-	imageMemoryBarrier.dstAccessMask = 0;
+	imageMemoryBarrier.dstAccessMask = dstAccess;
 	imageMemoryBarrier.oldLayout = image->layout;
 	imageMemoryBarrier.newLayout = newLayout;
 
 	// release
+	//imageMemoryBarrier.dstAccessMask = 0;
 	vkCmdPipelineBarrier(srcCmd,
-			srcStages, VK_PIPELINE_STAGE_NONE,
+			srcStages, dstStages,
 			0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
 
 	// acquire
-	imageMemoryBarrier.srcAccessMask = 0;
+	//imageMemoryBarrier.srcAccessMask = 0;
 	imageMemoryBarrier.dstAccessMask = dstAccess;
-	vkCmdPipelineBarrier(dstCmd, VK_PIPELINE_STAGE_NONE, dstStages, 0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
+	vkCmdPipelineBarrier(dstCmd, srcStages, dstStages, 0, 0, NULL, 0, NULL, 1, &imageMemoryBarrier);
 
 	image->queueFamilyIndex = newQueueFamilyIndex;
 }

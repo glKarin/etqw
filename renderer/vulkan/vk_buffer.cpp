@@ -429,7 +429,7 @@ void R_VK_InitBuffer()
 			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_WAIT], "stagingUploadBuffer::%d::wait_semaphore%d", handle, i);
 			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_SIGNAL], "stagingUploadBuffer::%d::signal_semaphore%d", handle, i);
 
-			commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+			commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_TRANSFER_BIT; // VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 			VK_SignalSemaphore(&commandPool->commandBuffers[i], SEMT_WAIT);
 		}
 	}
@@ -549,9 +549,9 @@ static void R_VK_SubmitStagingCommandBuffer(VKStagingBuffer_t *sbuffer)
 		if(sbuffer->currentStagingSemaphore.stage)
 		{
 			waitSemaphoreCount = 1;
-			if (vk_backend.currentGraphicsQueueFamilyCommand.state == CBS_SUBMITTED) {
-				waitSemaphores = &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.semaphores[SEMT_SIGNAL];
-				waitStages = &vk_backend.currentGraphicsQueueFamilyCommand.semaphore.stage;
+			if (vk_backend.currentGraphicsToTransferQueueFamilyCommand.state == CBS_SUBMITTED) {
+				waitSemaphores = &vk_backend.currentGraphicsToTransferQueueFamilyCommand.semaphore.semaphores[SEMT_SIGNAL];
+				waitStages = &vk_backend.currentGraphicsToTransferQueueFamilyCommand.semaphore.stage;
 			} else {
 				waitSemaphores = &sbuffer->currentStagingSemaphore.semaphores[SEMT_WAIT];
 				waitStages = &sbuffer->currentStagingSemaphore.stage;
@@ -560,7 +560,9 @@ static void R_VK_SubmitStagingCommandBuffer(VKStagingBuffer_t *sbuffer)
 			signalSemaphoreCount = 1;
 			signalSemaphores = &sbuffer->currentStagingSemaphore.semaphores[SEMT_SIGNAL];
 
-			VK_AddCommandSubmitSemaphore(sbuffer->currentStagingSemaphore.semaphores[SEMT_SIGNAL], sbuffer->currentStagingSemaphore.semaphores[SEMT_WAIT], sbuffer->currentStagingSemaphore.stage);
+			/*if (vk_backend.currentTransferToGraphicsQueueFamilyCommand.state != CBS_RECORDING || vk_backend.currentGraphicsToTransferQueueFamilyCommand.state != CBS_SUBMITTED) {
+				VK_AddCommandSubmitSemaphore(sbuffer->currentStagingSemaphore.semaphores[SEMT_SIGNAL], sbuffer->currentStagingSemaphore.semaphores[SEMT_WAIT], sbuffer->currentStagingSemaphore.stage);
+			}*/
 		}
 
 		VK_QueueSubmit(&vk_context.transferQueue, &sbuffer->currentStagingCommand,
