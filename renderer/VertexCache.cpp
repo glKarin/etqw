@@ -98,7 +98,7 @@ void idVertexCache::ActuallyFree(vertCache_t *block)
 			const int clearVBO = harm_r_clearVertexBuffer.GetInteger();
 			if(clearVBO == VBO_CLEAR_DELETE) // clear vertex buffer on graphics memory.
 			{
-#ifdef _MULTITHREAD
+#ifdef _MULTITHREAD //k: it maybe not run on render thread
                 if(!multithreadActive)
                 {
 #endif
@@ -111,6 +111,10 @@ void idVertexCache::ActuallyFree(vertCache_t *block)
             }
             else if(clearVBO == VBO_CLEAR_ZERO)
             {
+#ifdef _MULTITHREAD //k: it maybe not run on render thread
+                if(!multithreadActive)
+                {
+#endif
 				if(block->indexBuffer)
 				{
 					qglBindBuffer(GL_ELEMENT_ARRAY_BUFFER, block->vbo);
@@ -123,6 +127,9 @@ void idVertexCache::ActuallyFree(vertCache_t *block)
 					qglBufferData(GL_ARRAY_BUFFER, 0, 0, GL_STREAM_DRAW); // GL_DYNAMIC_DRAW
 					qglBindBuffer(GL_ARRAY_BUFFER, 0);
 				}
+#ifdef _MULTITHREAD
+                }
+#endif
             }
 		} else if (block->virtMem) {
 			Mem_Free(block->virtMem);

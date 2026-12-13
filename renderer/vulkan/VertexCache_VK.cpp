@@ -85,10 +85,17 @@ void idVertexCache::ActuallyFree_VK(vertCache_t *block)
 		staticCountTotal--;
 
 		if (block->vk_buffer) {
+#ifdef _MULTITHREAD
+			if(!multithreadActive)
+			{
+#endif
 			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_BUFFER, (uint64_t)block->vk_buffer->buffer, "free_buffer_%d::%d::%s_%s", vk_context.frameIndex, block->vbo, "static", block->indexBuffer ? "index" : "vertex");
 			R_VK_DestroyBuffer(block->vbo);
 			block->vk_buffer = NULL;
 			block->vbo = VKHANDLE_INVALID;
+#ifdef _MULTITHREAD
+			}
+#endif
 		} else if (block->virtMem) {
 			Mem_Free(block->virtMem);
 			block->virtMem = NULL;
