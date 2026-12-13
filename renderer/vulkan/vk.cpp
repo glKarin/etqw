@@ -1271,7 +1271,7 @@ static void VK_CreateDevice()
 	int familyIndex = -1;
 	int transferFamilyIndex = -1;
 
-	if (vk_initParms.separateTransferQueue) {
+	/*if (vk_initParms.separateTransferQueue) {
 		transferFamilyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_TRANSFER_BIT, VK_QUEUE_GRAPHICS_BIT);
 		if(transferFamilyIndex >= 0)
 		{
@@ -1281,7 +1281,8 @@ static void VK_CreateDevice()
 		}
 	}
 
-	if (familyIndex < 0 || transferFamilyIndex < 0) {
+	if (familyIndex < 0 || transferFamilyIndex < 0) */
+	{
 		familyIndex = VK_FindPhysicalDeviceGraphicsQueueFamilyIndex(&vk_context.physicalDevice, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT, 0);
 		if(familyIndex >= 0)
 		{

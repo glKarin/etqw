@@ -5,12 +5,6 @@
 
 #define globalUBO (vk_backend.ubo)
 
-#define currentGraphicsToTransferQueueFamilyCommand graphicsToTransferQueueFamilyCmd->commandBuffers[vk_context.frameIndex]
-#define currentGraphicsToTransferQueueFamilyCommandBuffer currentGraphicsToTransferQueueFamilyCommand.commandBuffer
-
-#define currentTransferToGraphicsQueueFamilyCommand transferToGraphicsQueueFamilyCmd->commandBuffers[vk_context.frameIndex]
-#define currentTransferToGraphicsQueueFamilyCommandBuffer currentTransferToGraphicsQueueFamilyCommand.commandBuffer
-
 #if 1
 #define VKDEBUG_SET_NAME(type, obj, ...) R_VK_SetObjectName(type, obj, __VA_ARGS__)
 #else
@@ -130,9 +124,6 @@ typedef struct VKBackEnd_s
 
 	VKRenderPass_t *stageRenderPasses[RST_END];
 	VKRenderPass_t *currentRenderPass;
-
-	VKCommandPool_t *graphicsToTransferQueueFamilyCmd;
-	VKCommandPool_t *transferToGraphicsQueueFamilyCmd;
 
 	bool isMirror;
 	bool initialized; // 是否初始化

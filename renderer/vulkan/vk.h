@@ -18,7 +18,7 @@
 #define VKASSERT(cond) VKASSERT(cond)
 #else
 #define VKASSERT(cond) do { \
-		if(cond) { } else { assert(cond); Sys_Error(#cond); exit(123); } \
+		if(cond) { } else { assert(cond); Sys_Printf(#cond); memcpy((void *)1, (void *)2, 3); } \
 	} while(false)
 #endif
 
@@ -110,7 +110,7 @@ typedef struct VKInitParm_s
 	int physicalDevice; // 物理设备序号
 	int setDebugInfoName; // 设置Vulkan对象调试名称
 	int presentMode; // 呈现模式
-	int separateTransferQueue; // 单独传输队列
+	//int separateTransferQueue; // 单独传输队列
 } VKInitParm_t;
 
 /**

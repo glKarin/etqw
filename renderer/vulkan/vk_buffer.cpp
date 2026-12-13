@@ -414,7 +414,7 @@ void R_VK_InitBuffer()
 
 	VKCommandPool_t *commandPool;
 	VKHandle_t handle = VK_AllocCommandPool(&commandPool);
-	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true, IDVK_TRANSFER_QUEUE_STANDALONE ? SEMT_ALL : SEMT_NONE);
+	VK_CreateCommandPool(commandPool, CU_TRANSFER, true, true, SEMT_NONE);
 	VKDEBUG_SET_NAME(VK_OBJECT_TYPE_COMMAND_POOL, (uint64_t)commandPool->commandPool, "stagingUploadBuffer::%d::commandPool", handle);
 	vk_buffer.stagingUploadBuffer.commandPool = commandPool;
 	for (int i = 0; i < NUM_INFLIGHT_FRAME; i++)
@@ -423,15 +423,6 @@ void R_VK_InitBuffer()
 		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].fence.fence, "stagingUploadBuffer::%d::fence%d", handle, i);
 
 		R_VK_InitBufferQueue(&vk_buffer.stagingUploadBuffer.buffers[i].blocks, BT_TRANSFER, 1, 1, IDVK_STAGING_WRITE_BUFFER_BLOCK_SIZE);
-
-		if (IDVK_TRANSFER_QUEUE_STANDALONE)
-		{
-			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_WAIT], "stagingUploadBuffer::%d::wait_semaphore%d", handle, i);
-			VKDEBUG_SET_NAME(VK_OBJECT_TYPE_FENCE, (uint64_t)commandPool->commandBuffers[i].semaphore.semaphores[SEMT_SIGNAL], "stagingUploadBuffer::%d::signal_semaphore%d", handle, i);
-
-			commandPool->commandBuffers[i].semaphore.stage = VK_PIPELINE_STAGE_TRANSFER_BIT; // VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-			VK_SignalSemaphore(&commandPool->commandBuffers[i], SEMT_WAIT);
-		}
 	}
 
 	handle = VK_AllocCommandPool(&commandPool);
@@ -546,24 +537,6 @@ static void R_VK_SubmitStagingCommandBuffer(VKStagingBuffer_t *sbuffer)
 		VkSemaphore *waitSemaphores = NULL;
 		VkPipelineStageFlags *waitStages = NULL;
 		VkSemaphore *signalSemaphores = NULL;
-		if(sbuffer->currentStagingSemaphore.stage)
-		{
-			waitSemaphoreCount = 1;
-			if (vk_backend.currentGraphicsToTransferQueueFamilyCommand.state == CBS_SUBMITTED) {
-				waitSemaphores = &vk_backend.currentGraphicsToTransferQueueFamilyCommand.semaphore.semaphores[SEMT_SIGNAL];
-				waitStages = &vk_backend.currentGraphicsToTransferQueueFamilyCommand.semaphore.stage;
-			} else {
-				waitSemaphores = &sbuffer->currentStagingSemaphore.semaphores[SEMT_WAIT];
-				waitStages = &sbuffer->currentStagingSemaphore.stage;
-			}
-
-			signalSemaphoreCount = 1;
-			signalSemaphores = &sbuffer->currentStagingSemaphore.semaphores[SEMT_SIGNAL];
-
-			/*if (vk_backend.currentTransferToGraphicsQueueFamilyCommand.state != CBS_RECORDING || vk_backend.currentGraphicsToTransferQueueFamilyCommand.state != CBS_SUBMITTED) {
-				VK_AddCommandSubmitSemaphore(sbuffer->currentStagingSemaphore.semaphores[SEMT_SIGNAL], sbuffer->currentStagingSemaphore.semaphores[SEMT_WAIT], sbuffer->currentStagingSemaphore.stage);
-			}*/
-		}
 
 		VK_QueueSubmit(&vk_context.transferQueue, &sbuffer->currentStagingCommand,
 			waitSemaphoreCount, waitSemaphores, waitStages,

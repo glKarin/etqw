@@ -12,7 +12,6 @@ idCVar r_vkShrinkStagingBuffer("r_vkShrinkStagingBuffer", "0", CVAR_INTEGER | CV
 idCVar r_vkPhysicalDevice("r_vkPhysicalDevice", "-1", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: force select physical device");
 idCVar r_vkUseDynamicRendering("r_vkUseDynamicRendering", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using dynamic rendering");
 idCVar r_vkOptimizeSPIRV("r_vkOptimizeSPIRV", "1", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: enable SPIRV optimizer");
-idCVar r_vkUseSeparateTransferQueue("r_vkUseSeparateTransferQueue", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_INIT, "[Vulkan]: use separate transfer queue");
 
 #define VKCVAR_ELEMENT_RANGE , 1, (float)INT_MAX
 #define VKCVAR_MEMORY_RANGE , 1, (float)INT_MAX
