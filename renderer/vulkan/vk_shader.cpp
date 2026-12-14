@@ -1310,10 +1310,6 @@ static void RB_VK_InitShaderProgram(shaderProgram_t *shader, VKShaderHandle_t *s
 
 	RB_VK_GetOffsets(shader);
 
-#ifdef _RAVEN
-	memcpy(shader->vk_shader->textureNames, shaderHandle->textureNames, sizeof(shaderHandle->textureNames));
-#endif
-
 	VKLIST_ALLOC(VKShaderProgram_t *, vk_backend.programs);
 	*_vkc_value = shader->vk_shader;
 }
