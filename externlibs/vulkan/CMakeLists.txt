@@ -14,6 +14,11 @@ else()
 set(GLSLANG_FORCE_DISABLE_OPT TRUE)
 endif()
 
-add_subdirectory(glslang)
-add_subdirectory(SPIRV-Cross)
 add_subdirectory(vma)
+add_subdirectory(glslang)
+
+if(GLSLANG_SPIRV_PARSER STREQUAL "cross")
+add_subdirectory(SPIRV-Cross)
+else()
+add_subdirectory(SPIRV-Reflect)
+endif()
