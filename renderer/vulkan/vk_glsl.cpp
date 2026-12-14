@@ -1,12 +1,21 @@
 #include "vk_glsl.h"
 
+#define SPIRV_REFLECT 1
+#define SPIRV_CROSS 2
+//#define _SPIRV_PARSER SPIRV_CROSS
+
 #include <algorithm>
 #include <map>
+#include <assert.h>
 
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/Include/ResourceLimits.h>
 #include <SPIRV/GlslangToSpv.h>
+#if _SPIRV_PARSER == SPIRV_CROSS
 #include <SPIRV-Cross/spirv_cross.hpp>
+#else
+#include <SPIRV-Reflect/spirv_reflect.h>
+#endif
 
 #ifdef _SPIRV_OPTIMIZER
 #include <spirv-tools/optimizer.hpp>
@@ -27,6 +36,22 @@
 #endif
 
 static bool glslangInitialized = false;
+
+const char *VKSpirvVarTypeNames[] = {
+	NULL,
+    "float",
+    "vec2",
+    "vec4",
+    "mat4",
+    "mat4[]",
+    "int",
+    "bool",
+    "sampler2D",
+    "samplerCube",
+    "sampler2DArray",
+    "sampler2DArrayShadow",
+    "usampler2D",
+};
 
 //#define ID_VK_SAVE_SPV 1
 
@@ -332,6 +357,37 @@ void VK_GLSL_FreeSpirvResource(VKSpirvResource_t *set)
 	VK_GLSL_FreeSpirvSets(set->sets, set->count);
 }
 
+void VK_GLSL_PrintSpirvResource(const VKSpirvResource_t *resource)
+{
+	for (int i_set = 0; i_set < resource->count; i_set++) {
+		const VKSpirvSet_t *set = &resource->sets[i_set];
+
+		printf("Set: %d, binding count=%d\n", set->set, set->count);
+
+		for (int i_binding = 0; i_binding < set->count; i_binding++) {
+			const VKSpirvBinding_t *layout_binding = &set->bindings[i_binding];
+
+			if(layout_binding->type == ST_UNIFORM)
+			{
+				printf("  layout(set=%d,binding=%d) uniform block %s { // size=%d(%d)\n", layout_binding->uniformBlock.set, layout_binding->uniformBlock.binding, layout_binding->uniformBlock.name, layout_binding->uniformBlock.size, layout_binding->uniformBlock.rawSize);
+
+				for (int i_member = 0; i_member < layout_binding->uniformBlock.numMembers; i_member++) {
+					const VKSpirvUniformMember_t *member = &layout_binding->uniformBlock.members[i_member];
+
+					printf("  %2d: %s %s; // offset=%d, size=%d(%d)\n", member->index, VKSpirvVarTypeNames[member->type], member->name, member->offset, member->size, member->rawSize);
+				}
+
+				printf("  };\n");
+			}
+			else
+			{
+				printf("  layout(set=%d,binding=%d) uniform %s %s;\n", layout_binding->sampler.set, layout_binding->sampler.binding, VKSpirvVarTypeNames[layout_binding->sampler.samplerType], layout_binding->sampler.name);
+			}
+		}
+	}
+}
+
+#if _SPIRV_PARSER == SPIRV_CROSS
 static void VK_GLSL_SortResources(SPIRV_CROSS_NAMESPACE::SmallVector<SPIRV_CROSS_NAMESPACE::Resource> &resources, SPIRV_CROSS_NAMESPACE::Compiler &compiler)
 {
 	std::sort(resources.begin(), resources.end(),
@@ -455,6 +511,135 @@ void VK_GLSL_GetSpirvResources(const uint32_t *data, int length, VKSpirvResource
 		}
 	}
 }
+
+#else
+
+void VK_GLSL_GetSpirvResources(const uint32_t *data, int length, VKSpirvResource_t *ret)
+{
+	VKPTRZERO(ret);
+
+	SpvReflectShaderModule module = {};
+
+	SpvReflectResult result = spvReflectCreateShaderModule(length * 4, data, &module);
+	assert(result == SPV_REFLECT_RESULT_SUCCESS);
+
+	uint32_t count = 0;
+
+	result = spvReflectEnumerateDescriptorSets(&module, &count, NULL);
+	assert(result == SPV_REFLECT_RESULT_SUCCESS);
+	std::vector<SpvReflectDescriptorSet*> sets(count);
+	result = spvReflectEnumerateDescriptorSets(&module, &count, sets.data());
+	assert(result == SPV_REFLECT_RESULT_SUCCESS);
+
+	if(sets.empty())
+		return;
+
+	ret->count = (int)sets.size();
+	ret->sets = (VKSpirvSet_t *)VKMALLOCT(sizeof(*ret->sets) * ret->count, VK_GLSL_GetSpirvResources);
+	VKPTRNZERO(ret->sets, ret->count);
+
+	for (size_t i_set = 0; i_set < sets.size(); ++i_set) {
+		const SpvReflectDescriptorSet& refl_set = *(sets[i_set]);
+		VKSpirvSet_t *set = &ret->sets[i_set];
+
+		set->set = refl_set.set;
+		set->count = (int)refl_set.binding_count;
+		set->bindings = (VKSpirvBinding_t *)VKMALLOCT(sizeof(*set->bindings) * set->count, VK_GLSL_GetSpirvResources);
+
+		for (uint32_t i_binding = 0; i_binding < refl_set.binding_count; ++i_binding) {
+			const SpvReflectDescriptorBinding& refl_binding = *(refl_set.bindings[i_binding]);
+			VKSpirvBinding_t *layout_binding = &set->bindings[i_binding];
+
+			VKPTRZERO(layout_binding);
+
+			if(refl_binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER || refl_binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+			{
+				layout_binding->type = ST_UNIFORM;
+				layout_binding->uniformBlock.set = refl_set.set;
+				layout_binding->uniformBlock.binding = refl_binding.binding;
+				layout_binding->uniformBlock.size = refl_binding.block.padded_size;
+				layout_binding->uniformBlock.rawSize = refl_binding.block.size;
+				strncpy(layout_binding->uniformBlock.name, refl_binding.name, sizeof(layout_binding->uniformBlock.name) - 1);
+
+				layout_binding->uniformBlock.numMembers = refl_binding.block.member_count;
+				if(layout_binding->uniformBlock.numMembers > 0)
+				{
+					layout_binding->uniformBlock.members = (VKSpirvUniformMember_t *)VKMALLOCT(sizeof(*layout_binding->uniformBlock.members) * layout_binding->uniformBlock.numMembers, VK_GLSL_GetSpirvResources);
+
+					for (uint32_t i_member = 0; i_member < refl_binding.block.member_count; ++i_member) {
+						const SpvReflectBlockVariable& refl_member = refl_binding.block.members[i_member];
+						VKSpirvUniformMember_t *member = &layout_binding->uniformBlock.members[i_member];
+
+						VKPTRZERO(member);
+
+						member->index = i_member;
+						member->offset = refl_member.offset;
+						member->size = refl_member.padded_size;
+						member->rawSize = refl_member.size;
+						if(refl_member.type_description)
+						{
+							switch(refl_member.type_description->op)
+							{
+								case SpvOpTypeFloat:
+									member->type = SVT_float;
+									break;
+								case SpvOpTypeInt:
+									member->type = SVT_int;
+									break;
+								case SpvOpTypeBool:
+									member->type = SVT_bool;
+									break;
+								case SpvOpTypeMatrix:
+									member->type = SVT_mat4;
+									break;
+								case SpvOpTypeVector:
+									if(refl_member.type_description->traits.numeric.vector.component_count == 4)
+										member->type = SVT_vec4;
+									else if(refl_member.type_description->traits.numeric.vector.component_count == 2)
+										member->type = SVT_vec2;
+									break;
+								case SpvOpTypeArray:
+									if(refl_member.type_description->traits.array.dims_count > 0 && refl_member.type_description->traits.numeric.matrix.column_count == 4 && refl_member.type_description->traits.numeric.matrix.row_count == 4)
+									member->type = SVT_mat4_array; // mat4[]
+									break;
+								default:
+									break;
+							}
+						}
+						strncpy(member->name, refl_member.name, sizeof(member->name) - 1);
+					}
+				}
+			}
+			else
+			{
+				layout_binding->type = ST_SAMPLER;
+				layout_binding->sampler.set = refl_set.set;
+				layout_binding->sampler.binding = refl_binding.binding;
+				if(refl_binding.image.dim == SpvDimCube)
+					layout_binding->sampler.samplerType = SVT_samplerCube;
+				else
+				{
+					if(refl_binding.image.arrayed)
+					{
+						if(refl_binding.image.depth)
+							layout_binding->sampler.samplerType = SVT_sampler2DArrayShadow;
+						else
+							layout_binding->sampler.samplerType = SVT_sampler2DArray;
+					}
+					else
+					{
+						if(refl_binding.type_description && (refl_binding.type_description->type_flags & SPV_REFLECT_TYPE_FLAG_INT))
+							layout_binding->sampler.samplerType = SVT_usampler2D;
+						else
+							layout_binding->sampler.samplerType = SVT_sampler2D;
+					}
+				}
+				strncpy(layout_binding->sampler.name, refl_binding.name, sizeof(layout_binding->sampler.name) - 1);
+			}
+		}
+	}
+}
+#endif
 
 static void * VK_GLSL_AllocSource(int size)
 {
