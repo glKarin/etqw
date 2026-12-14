@@ -68,12 +68,12 @@ private:
 
         if (type == LS_UNIFORM)
             p->location = R_VK_GetGlobalUBOOffset(p->name.c_str(), -1);
-        else
+        else if (shader->vk_shader->samplers)
         {
             unsigned int checksum = MD5_BlockChecksum(p->name.c_str(), p->name.Length());
-            for (int i = 0; i < shader->vk_shader->numTextureUnits; i++)
+            for (int i = 0; i < shader->vk_shader->samplers->num; i++)
             {
-                if (shader->vk_shader->textureNames[i] == checksum)
+                if (shader->vk_shader->samplers->samplers[i].name == checksum)
                 {
                     p->location = i;
                     break;

@@ -19,6 +19,6 @@ void VKGL_FUNC(glPolygonMode)(GLenum face, GLenum mode);
 
 VkFormat R_VK_GLDepthStencilFormat(GLenum glFormat);
 VkFormat R_VK_GLColorFormat(GLenum glFormat);
-void R_VK_LoadOpenGLCompatFunc(void);
+void R_VK_LoadOpenGLCompatFunc();
 
 #endif //_VULKAN_VKGL_H

@@ -4153,7 +4153,7 @@ void VK_DrawElements(int count)
  * @param type 索引元素类型
  * @param offset
  */
-void VK_DrawElementsEXT(const VKBuffer_t *buffer, int count, int type, int offset)
+void VK_DrawElements2(const VKBuffer_t *buffer, int count, int type, int offset)
 {
     vkCmdBindIndexBuffer(vk_context.currentFrameCommandBuffer, buffer->buffer, offset, (VkIndexType)type);
     vkCmdDrawIndexed(vk_context.currentFrameCommandBuffer, count, 1, 0, 0, 0);
@@ -4239,7 +4239,7 @@ void VK_ClearColor(float r, float g, float b, float a)
 /**
  * 清空当前渲染通道的帧缓冲区的颜色附件(指定范围)
  */
-void VK_ClearColorEXT(float r, float g, float b, float a, int x, int y, int width, int height)
+void VK_ClearColor2(float r, float g, float b, float a, int x, int y, int width, int height)
 {
     VkClearAttachment clearAttachment;
     VKZERO(clearAttachment);
@@ -4289,7 +4289,7 @@ void VK_ClearDepth(float depth)
 /**
  * 清空当前渲染通道的帧缓冲区的深度附件(指定范围)
  */
-void VK_ClearDepthEXT(float depth, int x, int y, int width, int height)
+void VK_ClearDepth2(float depth, int x, int y, int width, int height)
 {
     VkClearAttachment clearAttachment;
     VKZERO(clearAttachment);
@@ -4335,7 +4335,7 @@ void VK_ClearStencil(int stencil)
 /**
  * 清空当前渲染通道的帧缓冲区的模版附件(指定范围)
  */
-void VK_ClearStencilEXT(int stencil, int x, int y, int width, int height)
+void VK_ClearStencil2(int stencil, int x, int y, int width, int height)
 {
     VkClearAttachment clearAttachment;
     VKZERO(clearAttachment);
@@ -4382,7 +4382,7 @@ void VK_ClearDepthStencil(float depth, int stencil)
 /**
  * 清空当前渲染通道的帧缓冲区的深度和模版附件(指定范围)
  */
-void VK_ClearDepthStencilEXT(float depth, int stencil, int x, int y, int width, int height)
+void VK_ClearDepthStencil2(float depth, int stencil, int x, int y, int width, int height)
 {
     VkClearAttachment clearAttachment;
     VKZERO(clearAttachment);
@@ -4483,7 +4483,7 @@ void VK_ClearSwapchainColorImage(float r, float g, float b, float a)
 /**
  * 清空当前渲染通道的帧缓冲区的附件(指定范围)
  */
-void VK_ClearEXT(int mask, float r, float g, float b, float a, float depth, int stencil, int x, int y, int width, int height)
+void VK_Clear2(int mask, float r, float g, float b, float a, float depth, int stencil, int x, int y, int width, int height)
 {
     VkClearAttachment clearAttachments[2];
     VKARRZERO(clearAttachments);

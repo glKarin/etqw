@@ -35,5 +35,3 @@ typedef void (*VKGetProgramLocation_f)(VKGlobalUniformObjectLocation_t *ret);
 #include "ubo_prop_alias.inc.h"
 
 
-void R_VK_GetUniformLocation_all_clear(VKGlobalUniformObjectLocation_t *ret);
-#define UBOX_LOCATION_NAME_ALL_CLEAR R_VK_GetUniformLocation_all_clear

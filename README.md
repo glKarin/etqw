@@ -45,7 +45,7 @@ cmake -DBUILD_ETQW=OFF -DBUILD_D3=ON -DBUILD_Q4=ON -DBUILD_PREY=ON -DTOOLS=OFF -
 | r_vkEnableValidationLayer | Bool | 0 | enable validation layer | INIT |  | Engine/Renderer |  | All |
 | r_vkSetDebugInfo | Integer | 0 | setup object debug info | INIT | 0, 1, 2 | Engine/Renderer |  | All |
 | r_vkUseGlobalUniform | Bool | 0 | using global uniform | ARCHIVE |  | Engine/Renderer |  | All |
-| r_vkShrinkStageBuffer | Bool | 0 | shrink staging buffer | ARCHIVE |  | Engine/Renderer |  | All |
+| r_vkShrinkStagingBuffer | Bool | 0 | shrink staging buffer | ARCHIVE |  | Engine/Renderer |  | All |
 | r_vkPhysicalDevice | Integer | -1 | force select physical device | ARCHIVE |  | Engine/Renderer |  | All |
 | r_vkUseDynamicRendering | Bool | 0 | using dynamic rendering | ARCHIVE |  | Engine/Renderer |  | All |
 | r_vkOptimizeSPIRV | Bool | 0 | enable SPIRV optimizer | ARCHIVE |  | Engine/Renderer |  | All |

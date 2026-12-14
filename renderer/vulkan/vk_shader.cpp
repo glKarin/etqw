@@ -49,13 +49,71 @@ typedef struct VKShaderHandle_s
 	VKHandle_t fragmentHandle;
 	VkShaderModule vertexShader;
 	VkShaderModule fragmentShader;
-#ifdef _RAVEN
-	unsigned int textureNames[VKBINDING_MAX_TRXTURE_UNITS];
-#endif
+
+	VKUniformBlockMemberMap_t *shaderUBO_vertex;
+	VKUniformBlockMemberMap_t *shaderUBO_fragment;
+	int numShaderUBO_vertex;
+	int numShaderUBO_fragment;
+	int uboSize_vertex;
+	int uboSize_fragment;
+
+	VKUniformSamplerMap_t samplers[VKBINDING_MAX_TRXTURE_UNITS];
+	int numSamplers;
+	int maxSamplerUnit;
 } VKShaderHandle_t;
 
 extern int RB_GLSL_ReadExternalShaderSource(idStr &fullPath, idStr &buffer);
 extern void RB_GLSL_ExpandMacros(idStr &res, const char *source, const char *macros, int highp = 0);
+
+static void R_VK_TransformShaderUniform1i(VKUniformBlockMemberMap_t *memory, void *dst, int size)
+{
+	assert(memory->uboOffset >= 0);
+	assert(memory->offset + memory->size <= size);
+
+	R_VK_TransformUniform1i(memory->offset, memory->uboOffset, dst);
+}
+
+static void R_VK_TransformShaderUniform1f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
+{
+	assert(memory->uboOffset >= 0);
+	assert(memory->offset + memory->size <= size);
+
+	R_VK_TransformUniform1f(memory->offset, memory->uboOffset, dst);
+}
+
+static void R_VK_TransformShaderUniform4f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
+{
+	assert(memory->uboOffset >= 0);
+	assert(memory->offset + memory->size <= size);
+
+	R_VK_TransformUniform4f(memory->offset, memory->uboOffset, dst);
+}
+
+static void R_VK_TransformShaderUniform2f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
+{
+	assert(memory->uboOffset >= 0);
+	assert(memory->offset + memory->size <= size);
+
+	R_VK_TransformUniform2f(memory->offset, memory->uboOffset, dst);
+}
+
+static void R_VK_TransformShaderUniformMatrix4f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
+{
+	assert(memory->uboOffset >= 0);
+	assert(memory->offset + memory->size <= size);
+
+	R_VK_TransformUniformMatrix4f(memory->offset, memory->uboOffset, dst);
+}
+
+static void R_VK_TransformShaderUniform(VKUniformBlockMemberMap_t *memory, void *dst, int size)
+{
+	assert(memory->uboOffset >= 0);
+	assert(memory->offset + memory->size <= size);
+
+	R_VK_TransformUniform(memory->offset, memory->uboOffset, dst, memory->size);
+}
+
+
 
 void R_VK_CreateVertexShader(VkPipelineShaderStageCreateInfo *createInfo, VkShaderModule module)
 {
@@ -332,6 +390,152 @@ void RB_VK_RemoveShaderBinaryCache(const char *path)
 		common->Printf("    Remove GLSL shader spirv cache file: %s" "/" GLSL_VERTEX_SHADER_BINARY_DATA_EXT ", " GLSL_FRAGMENT_SHADER_BINARY_DATA_EXT "\n", fullPath.c_str());
 }
 
+static int RB_VK_ParseSpirvUniformBlock(const VKSpirvResource_t *resource, VKUniformBlockMemberMap_t **ret, int *num)
+{
+	for (int i_set = 0; i_set < resource->count; i_set++) {
+		const VKSpirvSet_t *set = &resource->sets[i_set];
+
+		for (int i_binding = 0; i_binding < set->count; i_binding++) {
+			const VKSpirvBinding_t *layout_binding = &set->bindings[i_binding];
+
+			if(layout_binding->type == ST_UNIFORM)
+			{
+				if (layout_binding->uniformBlock.numMembers > 0)
+				{
+					VKUniformBlockMemberMap_t *members = (VKUniformBlockMemberMap_t *)VKMALLOCT(sizeof(*members) * layout_binding->uniformBlock.numMembers, RB_VK_ParseSpirvUniformBlock);
+
+					for (int i_member = 0; i_member < layout_binding->uniformBlock.numMembers; i_member++) {
+						const VKSpirvUniformMember_t *member = &layout_binding->uniformBlock.members[i_member];
+						VKUniformBlockMemberMap_t *map = &members[i_member];
+						assert(member->name[0]);
+
+						int uboOffset = R_VK_GetGlobalUBOShaderOffset(member->name);
+						assert(uboOffset >= 0);
+
+						map->name = MD5_BlockChecksum(member->name, (int)strlen(member->name));
+						map->uboOffset = uboOffset;
+						map->offset = member->offset;
+						map->size = member->size;
+						switch (member->type)
+						{
+							case SVT_vec4:
+								map->transform = &R_VK_TransformShaderUniform4f;
+								break;
+							case SVT_mat4:
+								map->transform = &R_VK_TransformShaderUniformMatrix4f;
+								break;
+							case SVT_float:
+								map->transform = &R_VK_TransformShaderUniform1f;
+								break;
+							case SVT_mat4_array:
+								map->transform = &R_VK_TransformShaderUniform;
+								break;
+							case SVT_vec2:
+								map->transform = &R_VK_TransformShaderUniform2f;
+								break;
+							case SVT_bool:
+							case SVT_int:
+								map->transform = &R_VK_TransformShaderUniform1i;
+								break;
+							default:
+								Sys_Error("Unexpected uniform block member type %d\n", member->type);
+								break;
+						}
+						Sys_Printf("GetUniformLocation %2d %s: offset=%d, size=%d, global=%d\n", i_member, member->name, map->offset, map->size, map->uboOffset);
+					}
+
+					*ret = members;
+					*num = layout_binding->uniformBlock.numMembers;
+				}
+
+				return layout_binding->uniformBlock.size;
+			}
+		}
+	}
+
+	*ret = NULL;
+	*num = 0;
+	return 0;
+}
+
+static int RB_VK_ParseSpirvSamplers(const VKSpirvResource_t *resource, VKUniformSamplerMap_t ret[], int *maxSamplerUnit)
+{
+	int num = 0;
+	int maxUnit = -1;
+
+	for (int i_set = 0; i_set < resource->count; i_set++) {
+		const VKSpirvSet_t *set = &resource->sets[i_set];
+
+		for (int i_binding = 0; i_binding < set->count; i_binding++) {
+			const VKSpirvBinding_t *layout_binding = &set->bindings[i_binding];
+
+			if(layout_binding->type == ST_SAMPLER)
+			{
+				VKUniformSamplerMap_t *map = &ret[num++];
+				assert(layout_binding->sampler.name[0]);
+
+				int texnum = VKBINDING_TRXTURES_INDEX(layout_binding->sampler.binding);
+				assert(texnum >= 0 && texnum < VKBINDING_MAX_TRXTURE_UNITS);
+
+				if (texnum > maxUnit)
+					maxUnit = texnum;
+
+				map->name = MD5_BlockChecksum(layout_binding->sampler.name, (int)strlen(layout_binding->sampler.name));
+				map->index = texnum;
+				switch (layout_binding->sampler.samplerType)
+				{
+					case SVT_sampler2D:
+					case SVT_usampler2D:
+						map->samplerType = TUT_2D;
+						break;
+					case SVT_samplerCube:
+						map->samplerType = TUT_CUBEMAP;
+						break;
+					case SVT_sampler2DArrayShadow:
+					case SVT_sampler2DArray:
+						map->samplerType = TUT_2D_ARRAY;
+						break;
+					default:
+						Sys_Error("Unexpected sampler type %d\n", layout_binding->sampler.type);
+						break;
+				}
+				Sys_Printf("GetSamplerLocation %2d %s: index=%d, type=%s\n", i_binding, layout_binding->sampler.name, map->index, map->samplerType == TUT_2D_ARRAY ? "2DArray" : (map->samplerType == TUT_CUBEMAP ? "Cube" : "2D"));
+			}
+		}
+	}
+
+	*maxSamplerUnit = maxUnit;
+	return num;
+}
+
+static void RB_VK_ParseShaderProgramSpirv(const uint8_t *vertexSpirv, int vertexSpirvLength, const uint8_t *fragmentSpirv, int fragmentSpirvLength, VKShaderHandle_t &ret)
+{
+	VKSpirvResource_t resource;
+	VK_GLSL_GetSpirvResources((const uint32_t *)vertexSpirv, vertexSpirvLength / 4, &resource);
+	VK_GLSL_PrintSpirvResource(&resource);
+	ret.uboSize_vertex = RB_VK_ParseSpirvUniformBlock(&resource, &ret.shaderUBO_vertex, &ret.numShaderUBO_vertex);
+	VK_GLSL_FreeSpirvResource(&resource);
+
+	VK_GLSL_GetSpirvResources((const uint32_t *)fragmentSpirv, fragmentSpirvLength / 4, &resource);
+	VK_GLSL_PrintSpirvResource(&resource);
+	ret.uboSize_fragment = RB_VK_ParseSpirvUniformBlock(&resource, &ret.shaderUBO_fragment, &ret.numShaderUBO_fragment);
+	ret.numSamplers = RB_VK_ParseSpirvSamplers(&resource, ret.samplers, &ret.maxSamplerUnit);
+	VK_GLSL_FreeSpirvResource(&resource);
+}
+
+static void RB_VK_ParseSpirvUniformLocation(const VKUniformBlockBlockMap_t *block, VKGlobalUniformObjectLocation_t *ret)
+{
+	UBOX_LOCATION_NAME_ALL_CLEAR(ret);
+
+	if (block)
+	{
+		for (int i = 0; i < block->num; i++)
+		{
+			*(int *)(((char *)ret) + block->members[i].uboOffset) = block->members[i].offset;
+		}
+	}
+}
+
 static bool RB_VK_CreateShaderSpirv(const char *name, const uint8_t *vertexSpirv, int vertexSpirvLength, const uint8_t *fragmentSpirv, int fragmentSpirvLength, VKShaderHandle_t &ret)
 {
 	if (vertexSpirvLength <= 0 || !vertexSpirv || fragmentSpirvLength <= 0 || !fragmentSpirv)
@@ -359,30 +563,7 @@ static bool RB_VK_CreateShaderSpirv(const char *name, const uint8_t *vertexSpirv
 		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_SHADER_MODULE, (uint64_t)*vertexShaderModule, "shader::vertex%d::%s", vertexHandle, name);
 		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_SHADER_MODULE, (uint64_t)*fragmentShaderModule, "shader::fragment%d::%s", fragmentHandle, name);
 
-#ifdef _RAVEN
-		VKSpirvResource_t resource;
-		VK_GLSL_GetSpirvResources((const uint32_t *)fragmentSpirv, fragmentSpirvLength / 4, &resource);
-
-		for (int i = 0; i < resource.count; i++)
-		{
-			if (resource.sets[i].set == LS_SAMPLER)
-			{
-				for (int m = 0; m < resource.sets[i].count; m++)
-				{
-					if (resource.sets[i].bindings[m].type == ST_SAMPLER)
-					{
-						int num = VKBINDING_TRXTURES_INDEX(resource.sets[i].bindings[m].sampler.binding);
-						VKASSERT(num < VKBINDING_MAX_TRXTURE_UNITS);
-						ret.textureNames[num] = MD5_BlockChecksum(resource.sets[i].bindings[m].sampler.name, strlen(resource.sets[i].bindings[m].sampler.name));
-						//Sys_Printf("FFF %s %u\n", resource.sets[i].bindings[m].sampler.name, ret.textureNames[num]);
-					}
-				}
-				break;
-			}
-		}
-
-		VK_GLSL_FreeSpirvResource(&resource);
-#endif
+		RB_VK_ParseShaderProgramSpirv(vertexSpirv, vertexSpirvLength, fragmentSpirv, fragmentSpirvLength, ret);
 
 		ret.vertexHandle = vertexHandle;
 		ret.fragmentHandle = fragmentHandle;
@@ -416,6 +597,90 @@ bool RB_VK_CreateShaderProgramFromBinary(const char *name, const byte *binary, i
 
 	return success;
 }
+
+
+
+ID_INLINE static void R_VK_TransformUniformObjectDynamic(VKUniformBlockBlockMap_t *block, void *dst, int size)
+{
+	for (int i = 0; i < block->num; i++)
+	{
+		block->members[i].transform(&block->members[i], dst, size);
+	}
+}
+
+void R_VK_TransformVertexUniformDynamic(VKShaderProgram_t *program)
+{
+	assert(program->shaderUBO_vertex);
+	R_VK_TransformUniformObjectDynamic(program->shaderUBO_vertex, program->ubo_vertex, program->uboSize_vertex);
+}
+
+void R_VK_TransformFragmentUniformDynamic(VKShaderProgram_t *program)
+{
+	assert(program->shaderUBO_fragment);
+	R_VK_TransformUniformObjectDynamic(program->shaderUBO_fragment, program->ubo_fragment, program->uboSize_fragment);
+}
+
+static void R_VK_TransformUniformDynamic(VKShaderProgram_t *program)
+{
+	R_VK_TransformVertexUniformDynamic(program);
+	R_VK_TransformFragmentUniformDynamic(program);
+}
+
+
+ID_INLINE static void R_VK_ClearUniformObjectDynamic(VKUniformBlockBlockMap_t *block)
+{
+	for (int i = 0; i < block->num; i++)
+	{
+		R_VK_ClearUniform(block->members[i].uboOffset);
+	}
+}
+
+void R_VK_ClearVertexUniformDynamic(VKShaderProgram_t *program)
+{
+	assert(program->shaderUBO_vertex);
+	R_VK_ClearUniformObjectDynamic(program->shaderUBO_vertex);
+}
+
+void R_VK_ClearFragmentUniformDynamic(VKShaderProgram_t *program)
+{
+	assert(program->shaderUBO_fragment);
+	R_VK_ClearUniformObjectDynamic(program->shaderUBO_fragment);
+}
+
+static void R_VK_ClearUniformDynamic(VKShaderProgram_t *program)
+{
+	R_VK_ClearVertexUniformDynamic(program);
+	R_VK_ClearFragmentUniformDynamic(program);
+}
+
+
+ID_INLINE static void R_VK_CheckUniformObjectDynamic(VKUniformBlockBlockMap_t *block)
+{
+	for (int i = 0; i < block->num; i++)
+	{
+		R_VK_CheckUniform(block->members[i].uboOffset);
+	}
+}
+
+void R_VK_CheckVertexUniformDynamic(VKShaderProgram_t *program)
+{
+	assert(program->shaderUBO_vertex);
+	R_VK_CheckUniformObjectDynamic(program->shaderUBO_vertex);
+}
+
+void R_VK_CheckFragmentUniformDynamic(VKShaderProgram_t *program)
+{
+	assert(program->shaderUBO_fragment);
+	R_VK_CheckUniformObjectDynamic(program->shaderUBO_fragment);
+}
+
+static void R_VK_CheckUniformDynamic(VKShaderProgram_t *program)
+{
+	R_VK_CheckVertexUniformDynamic(program);
+	R_VK_CheckFragmentUniformDynamic(program);
+}
+
+
 
 ID_INLINE static void RB_VK_LoadCacheShader(VKShaderHandle_t &ret)
 {
@@ -620,12 +885,15 @@ static int RB_VK_LoadShaderProgram(
 	return -1;
 }
 
+#define SHADER_PROGRAM_SAMPLERS_DECL(texUnits, ...) texUnits, { __VA_ARGS__ }
+
 typedef struct VKShaderProp_t
 {
 	const char *name;
 	int type;
 	int uboSize_vertex;
 	int uboSize_fragment;
+#if VKUSING_PRECOMPILED_SHADER_INFO
 	VKCopyUniform_f copyUniform_vertex;
 	VKCopyUniform_f copyUniform_fragment;
 	VKClearUniformState_f clearUniformState_vertex;
@@ -634,9 +902,48 @@ typedef struct VKShaderProp_t
 	VKCheckUniformState_f checkUniformState_fragment;
 	VKGetProgramLocation_f getUniformLocation_vertex;
 	VKGetProgramLocation_f getUniformLocation_fragment;
+#else
+#undef VERTEX_UBO_DEFINE
+#undef FRAGMENT_UBO_DEFINE
+#undef UBO0_TRANSFORM_NAME
+#undef UBO1_TRANSFORM_NAME
+#undef UBO0_CLEAR_NAME
+#undef UBO1_CLEAR_NAME
+#undef UBO0_CHECK_NAME
+#undef UBO1_CHECK_NAME
+#undef UBO0_LOCATION_NAME
+#undef UBO1_LOCATION_NAME
+#undef UBOX_LOCATION_NAME_ALL_CLEAR
+
+#define VERTEX_UBO_DEFINE(x) 0
+#define FRAGMENT_UBO_DEFINE(x) 0
+#define UBO0_TRANSFORM_NAME(x) vk_backend
+#define UBO1_TRANSFORM_NAME(x) vk_backend
+#define UBO0_CLEAR_NAME(x) vk_backend
+#define UBO1_CLEAR_NAME(x) vk_backend
+#define UBO0_CHECK_NAME(x) vk_backend
+#define UBO1_CHECK_NAME(x) vk_backend
+#define UBO0_LOCATION_NAME(x) vk_backend
+#define UBO1_LOCATION_NAME(x) vk_backend
+#define UBOX_LOCATION_NAME_ALL_CLEAR vk_backend
+	void *copyUniform_vertex_placeholder;
+	void *copyUniform_fragment_placeholder;
+	void *clearUniformState_vertex_placeholder;
+	void *clearUniformState_fragment_placeholder;
+	void *checkUniformState_vertex_placeholder;
+	void *checkUniformState_fragment_placeholder;
+	void *getUniformLocation_vertex_placeholder;
+	void *getUniformLocation_fragment_placeholder;
+#endif
     globalState_t vertexInputAttribute;
+#if VKUSING_PRECOMPILED_SHADER_INFO
 	int numTextureUnits;
     int textureTypes[VKBINDING_MAX_TRXTURE_UNITS];
+#else
+#undef SHADER_PROGRAM_SAMPLERS_DECL
+#define SHADER_PROGRAM_SAMPLERS_DECL(texUnits, ...) 0
+	int numTextureUnits_placeholder;
+#endif
 } VKShaderProp_t;
 
 #define SHADER_PROGRAM_PROP_DECL(nameVal, type, attrs, texUnits, ...) { \
@@ -646,8 +953,8 @@ typedef struct VKShaderProp_t
 	&UBO0_CLEAR_NAME(nameVal), &UBO1_CLEAR_NAME(nameVal), \
 	&UBO0_CHECK_NAME(nameVal), &UBO1_CHECK_NAME(nameVal), \
 	&UBO0_LOCATION_NAME(nameVal), &UBO1_LOCATION_NAME(nameVal), \
-	attrs, texUnits, \
-	{ __VA_ARGS__ } \
+	attrs, \
+	SHADER_PROGRAM_SAMPLERS_DECL(texUnits, __VA_ARGS__) \
 },
 
 #define SHADER_PROGRAM_VERTEX_PROP_DECL(nameVal, type, attrs, texUnits, ...) { \
@@ -657,8 +964,8 @@ typedef struct VKShaderProp_t
 	&UBO0_CLEAR_NAME(nameVal), NULL, \
 	&UBO0_CHECK_NAME(nameVal), NULL, \
 	&UBO0_LOCATION_NAME(nameVal), &UBOX_LOCATION_NAME_ALL_CLEAR, \
-	 attrs, texUnits,\
-	{ __VA_ARGS__ } \
+	attrs, \
+	SHADER_PROGRAM_SAMPLERS_DECL(texUnits, __VA_ARGS__) \
 },
 
 #define SHADER_PROGRAM_FRAGMENT_PROP_DECL(nameVal, type, attrs, texUnits, ...) { \
@@ -668,8 +975,8 @@ typedef struct VKShaderProp_t
 	NULL, &UBO1_CLEAR_NAME(nameVal), \
 	NULL, &UBO1_CHECK_NAME(nameVal), \
 	&UBOX_LOCATION_NAME_ALL_CLEAR, &UBO1_LOCATION_NAME(nameVal), \
-	attrs, texUnits, \
-	{ __VA_ARGS__ } \
+	attrs, \
+	SHADER_PROGRAM_SAMPLERS_DECL(texUnits, __VA_ARGS__) \
 },
 
 static const VKShaderProp_t shaderProps[] = {
@@ -905,33 +1212,78 @@ static const VKShaderProp_t * RB_VK_FindShaderProp(const char *name)
 	return NULL;
 }
 
-static void RB_VK_CreatePipelineLayoutFromShaderProp(VKShaderProgram_t *program, const VKShaderProp_t *prop, const char *name, int type, VKHandle_t vertexShaderHandle, VKHandle_t fragmentShaderHandle, VkShaderModule vertexShader, VkShaderModule fragmentShader)
+static void RB_VK_CreatePipelineLayoutFromShaderProp(VKShaderProgram_t *program, const VKShaderProp_t *prop, const char *name, int type, const VKShaderHandle_t *shaderHandle)
 {
 	VKPTRZERO(program);
+
+	program->vertexShader = shaderHandle->vertexShader;
+	program->fragmentShader = shaderHandle->fragmentShader;
+	program->vertexShaderHandle = shaderHandle->vertexHandle;
+	program->fragmentShaderHandle = shaderHandle->fragmentHandle;
+
+	program->vertexInputAttribute = prop->vertexInputAttribute;
+
+	if (shaderHandle->numSamplers > 0)
+	{
+		program->samplers = (VKUniformSamplersMap_t *)VKMALLOCT(sizeof(*program->samplers), samplers);
+		program->samplers->num = shaderHandle->numSamplers;
+
+		for(int i = 0; i < shaderHandle->numSamplers; i++)
+			program->samplers->samplers[i] = shaderHandle->samplers[i];
+	}
+
+#if VKUSING_PRECOMPILED_SHADER_INFO
 	program->uboSize_vertex = GLSL_STD140_MEM_ALIGN(prop->uboSize_vertex);
-	program->ubo_vertex = program->uboSize_vertex > 0 ? VKMALLOC(program->uboSize_vertex, name) : NULL;
 	program->uboSize_fragment = GLSL_STD140_MEM_ALIGN(prop->uboSize_fragment);
-	program->ubo_fragment = program->uboSize_fragment > 0 ? VKMALLOC(program->uboSize_fragment, name) : NULL;
-	program->copyUniform_vertex = prop->copyUniform_vertex;
-	program->copyUniform_fragment = prop->copyUniform_fragment;
+
 	program->clearUniformState_vertex = prop->clearUniformState_vertex;
 	program->clearUniformState_fragment = prop->clearUniformState_fragment;
 	program->checkUniformState_vertex = prop->checkUniformState_vertex;
 	program->checkUniformState_fragment = prop->checkUniformState_fragment;
+
 	program->numTextureUnits = prop->numTextureUnits;
-	program->numUBO = 0;
-	if (program->ubo_vertex) program->numUBO++;
-	if (program->ubo_fragment) program->numUBO++;
-	program->vertexShader = vertexShader;
-	program->fragmentShader = fragmentShader;
-	program->vertexShaderHandle = vertexShaderHandle;
-	program->fragmentShaderHandle = fragmentShaderHandle;
-	program->vertexInputAttribute = prop->vertexInputAttribute;
 	for(int i = 0; i < program->numTextureUnits; i++)
 		program->textureTypes[i] = prop->textureTypes[i];
+#else
+	program->uboSize_vertex = GLSL_STD140_MEM_ALIGN(shaderHandle->uboSize_vertex);
+	program->uboSize_fragment = GLSL_STD140_MEM_ALIGN(shaderHandle->uboSize_fragment);
+
+	program->numTextureUnits = shaderHandle->maxSamplerUnit + 1;
+	for(int i = 0; i < program->numTextureUnits; i++)
+		program->textureTypes[i] = TUT_NONE;
+	for(int i = 0; i < shaderHandle->numSamplers; i++)
+		program->textureTypes[shaderHandle->samplers[i].index] = shaderHandle->samplers[i].samplerType;
+#endif
+
+	program->numUBO = 0;
+	program->ubo_vertex = program->uboSize_vertex > 0 ? VKMALLOC(program->uboSize_vertex, name) : NULL;
+	program->ubo_fragment = program->uboSize_fragment > 0 ? VKMALLOC(program->uboSize_fragment, name) : NULL;
+	if (program->ubo_vertex) program->numUBO++;
+	if (program->ubo_fragment) program->numUBO++;
+
+	if (shaderHandle->shaderUBO_vertex)
+	{
+		program->shaderUBO_vertex = (VKUniformBlockBlockMap_t *)VKMALLOCT(sizeof(*program->shaderUBO_vertex), shaderUBO_vertex);
+		program->shaderUBO_vertex->members = shaderHandle->shaderUBO_vertex;
+		program->shaderUBO_vertex->num = shaderHandle->numShaderUBO_vertex;
+	}
+	if (shaderHandle->shaderUBO_fragment)
+	{
+		program->shaderUBO_fragment = (VKUniformBlockBlockMap_t *)VKMALLOCT(sizeof(*program->shaderUBO_fragment), shaderUBO_fragment);
+		program->shaderUBO_fragment->members = shaderHandle->shaderUBO_fragment;
+		program->shaderUBO_fragment->num = shaderHandle->numShaderUBO_fragment;
+	}
+
+#if VKUSING_PRECOMPILED_SHADER_INFO
+	program->copyUniform_vertex = prop->copyUniform_vertex;
+	program->copyUniform_fragment = prop->copyUniform_fragment;
 
 	prop->getUniformLocation_vertex(&program->uboLocation_vertex);
 	prop->getUniformLocation_fragment(&program->uboLocation_fragment);
+#else
+	RB_VK_ParseSpirvUniformLocation(program->shaderUBO_vertex, &program->uboLocation_vertex);
+	RB_VK_ParseSpirvUniformLocation(program->shaderUBO_fragment, &program->uboLocation_fragment);
+#endif
 
 	idStr::Copynz(program->name, name, sizeof(program->name));
 	program->type = type;
@@ -940,7 +1292,7 @@ static void RB_VK_CreatePipelineLayoutFromShaderProp(VKShaderProgram_t *program,
 	Sys_Printf("Create shader: %d %s\n", prop->type, program->name);
 }
 
-static void RB_VK_InitShaderProgram(shaderProgram_t *shader, VKHandle_t vertexShaderHandle, VKHandle_t fragmentShaderHandle, VkShaderModule vertexShader, VkShaderModule fragmentShader)
+static void RB_VK_InitShaderProgram(shaderProgram_t *shader, VKShaderHandle_t *shaderHandle)
 {
 	const VKShaderProp_t *prop = RB_VK_FindShaderProp(shader->type);
 	if (!prop)
@@ -954,9 +1306,13 @@ static void RB_VK_InitShaderProgram(shaderProgram_t *shader, VKHandle_t vertexSh
 	}
 
 	shader->vk_shader = (VKShaderProgram_t *)VKMALLOC(sizeof(*shader->vk_shader), shader->name);
-	RB_VK_CreatePipelineLayoutFromShaderProp(shader->vk_shader, prop, shader->name, shader->type, vertexShaderHandle, fragmentShaderHandle, vertexShader, fragmentShader);
+	RB_VK_CreatePipelineLayoutFromShaderProp(shader->vk_shader, prop, shader->name, shader->type, shaderHandle);
 
 	RB_VK_GetOffsets(shader);
+
+#ifdef _RAVEN
+	memcpy(shader->vk_shader->textureNames, shaderHandle->textureNames, sizeof(shaderHandle->textureNames));
+#endif
 
 	VKLIST_ALLOC(VKShaderProgram_t *, vk_backend.programs);
 	*_vkc_value = shader->vk_shader;
@@ -1003,10 +1359,7 @@ bool RB_VK_LoadShaderProgramFromProp(const GLSLShaderProp *prop)
 	shaderProgram->type = type;
 	shaderProgram->program = vk_backend.programs.num;
 
-	RB_VK_InitShaderProgram(shaderProgram, shaderHandle.vertexHandle, shaderHandle.fragmentHandle, shaderHandle.vertexShader, shaderHandle.fragmentShader);
-#ifdef _RAVEN
-	memcpy(shaderProgram->vk_shader->textureNames, shaderHandle.textureNames, sizeof(shaderHandle.textureNames));
-#endif
+	RB_VK_InitShaderProgram(shaderProgram, &shaderHandle);
 
 	return true;
 }
@@ -1071,6 +1424,18 @@ void R_VK_FreeShaderProgram(VKShaderProgram_t *program)
 		VKFREE(program->ubo_vertex);
 	if (program->ubo_fragment)
 		VKFREE(program->ubo_fragment);
+	if (program->shaderUBO_vertex)
+	{
+		VKFREE(program->shaderUBO_vertex->members);
+		VKFREE(program->shaderUBO_vertex);
+	}
+	if (program->shaderUBO_fragment)
+	{
+		VKFREE(program->shaderUBO_fragment->members);
+		VKFREE(program->shaderUBO_fragment);
+	}
+	if (program->samplers)
+		VKFREE(program->samplers);
 	VKFREE(program);
 }
 

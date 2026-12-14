@@ -742,7 +742,7 @@ VkFormat R_VK_GLColorFormat(GLenum glFormat)
 
 #include "gl_placeholder.inc.h"
 
-void R_VK_LoadOpenGLCompatFunc(void)
+void R_VK_LoadOpenGLCompatFunc()
 {
 #include "../../renderer/qgl_proc.h"
 }

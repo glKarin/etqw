@@ -252,9 +252,9 @@ void R_VK_SetRenderSize(int w, int h);
 void R_VK_SetRenderPass(VKRenderPass_t *renderPass, int w, int h);
 void R_VK_BeginMainRenderPass();
 void R_VK_EndMainRenderPass();
-void R_VK_BeginRenderPass(void);
-void R_VK_EndRenderPass(void);
-VKRenderPass_t * R_VK_GetRenderPass( int rst );
-void R_VK_PrintContext(void);
+void R_VK_BeginRenderPass();
+void R_VK_EndRenderPass();
+VKRenderPass_t * R_VK_GetRenderPass(int rst);
+void R_VK_PrintContext();
 
 #endif //_VULKAN_VKBACKEND_H

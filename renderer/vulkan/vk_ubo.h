@@ -55,7 +55,7 @@ typedef VKGlobalUniformObjectState_t VKGlobalUniformObjectLocation_t;
 
 
 /**
- * static VKASSERT uniform offset
+ * static assert uniform offset
  */
 #define UBO_DEF(x) static_assert(offsetof(VKGlobalUniformObject_t, x) == offsetof(VKGlobalUniformObjectState_t, x), "")
 #define UBO_MAT4 UBO_DEF
@@ -78,8 +78,10 @@ typedef VKGlobalUniformObjectState_t VKGlobalUniformObjectLocation_t;
 
 void R_VK_InitGlobalUBO();
 int R_VK_GetGlobalUBOOffset(const char *name, int index);
+int R_VK_GetGlobalUBOShaderOffset(const char *nameInShader);
 
 
+#if VKUSING_PRECOMPILED_SHADER_INFO
 // Uniform structs of shaders
 #define UBO_DEFINE(stage, type) stage##UniformBufferObject_##type##_t
 #define VERTEX_UBO_DEFINE(type) UBO_DEFINE(vertex, type)
@@ -112,18 +114,6 @@ int R_VK_GetGlobalUBOOffset(const char *name, int index);
 #include "ubo_clear_func.inc.h"
 
 
-// Function of get shader uniform variables offset location
-#define UBOX_LOCATION_NAME(stage, T) R_VK_GetUniformLocation_##stage##_##T
-#define UBO0_LOCATION_NAME(T) UBOX_LOCATION_NAME(vertex, T)
-#define UBO1_LOCATION_NAME(T) UBOX_LOCATION_NAME(fragment, T)
-
-#define UBOX_LOCATION_DEFINE(stage, T) void UBOX_LOCATION_NAME(stage, T)(VKGlobalUniformObjectLocation_t *ret)
-#define UBO0_LOCATION_DEFINE(T) UBOX_LOCATION_DEFINE(vertex, T)
-#define UBO1_LOCATION_DEFINE(T) UBOX_LOCATION_DEFINE(fragment, T)
-
-#include "ubo_loc_func.inc.h"
-
-
 // Function of check shaders uniform dirty state
 #define UBOX_CHECK_NAME(stage, T) R_VK_CheckUniformState_##stage##_##T
 #define UBO0_CHECK_NAME(T) UBOX_CHECK_NAME(vertex, T)
@@ -134,6 +124,18 @@ int R_VK_GetGlobalUBOOffset(const char *name, int index);
 #define UBO1_CHECK_DEFINE(T) UBOX_CHECK_DEFINE(fragment, T)
 
 #include "ubo_check_func.inc.h"
+
+
+// Function of get shader uniform variables offset location
+#define UBOX_LOCATION_NAME(stage, T) R_VK_GetUniformLocation_##stage##_##T
+#define UBO0_LOCATION_NAME(T) UBOX_LOCATION_NAME(vertex, T)
+#define UBO1_LOCATION_NAME(T) UBOX_LOCATION_NAME(fragment, T)
+
+#define UBOX_LOCATION_DEFINE(stage, T) void UBOX_LOCATION_NAME(stage, T)(VKGlobalUniformObjectLocation_t *ret)
+#define UBO0_LOCATION_DEFINE(T) UBOX_LOCATION_DEFINE(vertex, T)
+#define UBO1_LOCATION_DEFINE(T) UBOX_LOCATION_DEFINE(fragment, T)
+
+#include "ubo_loc_func.inc.h"
 
 
 #if 0
@@ -149,5 +151,9 @@ int R_VK_GetGlobalUBOOffset(const char *name, int index);
 #include "ubo_locname_func.inc.h"
 #endif
 
+#endif
+
+void R_VK_GetUniformLocation_all_clear(VKGlobalUniformObjectLocation_t *ret);
+#define UBOX_LOCATION_NAME_ALL_CLEAR R_VK_GetUniformLocation_all_clear
 
 #endif //_VULKAN_VKUBO_H

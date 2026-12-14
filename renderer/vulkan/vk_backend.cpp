@@ -1237,6 +1237,96 @@ void R_VK_BindTextureType(int unit, int tut, VKImage_t *image)
 	R_VK_BindType(tut, image);
 }
 
+ID_INLINE static bool R_VK_CopyVertexUniform()
+{
+#if VKUSING_PRECOMPILED_SHADER_INFO
+	if(vk_backend.currentProgram->copyUniform_vertex)
+	{
+		vk_backend.currentProgram->copyUniform_vertex();
+		return true;
+	}
+#else
+	if (vk_backend.currentProgram->shaderUBO_vertex)
+	{
+		R_VK_TransformVertexUniformDynamic(vk_backend.currentProgram);
+		return true;
+	}
+#endif
+	return false;
+}
+
+ID_INLINE static bool R_VK_CopyFragmentUniform()
+{
+#if VKUSING_PRECOMPILED_SHADER_INFO
+	if(vk_backend.currentProgram->copyUniform_fragment)
+	{
+		vk_backend.currentProgram->copyUniform_fragment();
+		return true;
+	}
+#else
+	if (vk_backend.currentProgram->shaderUBO_fragment)
+	{
+		R_VK_TransformFragmentUniformDynamic(vk_backend.currentProgram);
+		return true;
+	}
+#endif
+	return false;
+}
+
+ID_INLINE static void R_VK_ClearVertexUniform()
+{
+#if VKUSING_PRECOMPILED_SHADER_INFO
+	vk_backend.currentProgram->clearUniformState_vertex();
+#else
+	R_VK_ClearVertexUniformDynamic(vk_backend.currentProgram);
+#endif
+}
+
+ID_INLINE static void R_VK_ClearFragmentUniform()
+{
+#if VKUSING_PRECOMPILED_SHADER_INFO
+	vk_backend.currentProgram->clearUniformState_fragment();
+#else
+	R_VK_ClearFragmentUniformDynamic(vk_backend.currentProgram);
+#endif
+}
+
+ID_INLINE static bool R_VK_CheckVertexUniform()
+{
+#if VKUSING_PRECOMPILED_SHADER_INFO
+	if(vk_backend.currentProgram->checkUniformState_vertex)
+	{
+		vk_backend.currentProgram->checkUniformState_vertex();
+		return true;
+	}
+#else
+	if (vk_backend.currentProgram->shaderUBO_vertex)
+	{
+		R_VK_CheckVertexUniformDynamic(vk_backend.currentProgram);
+		return true;
+	}
+#endif
+	return false;
+}
+
+ID_INLINE static bool R_VK_CheckFragmentUniform()
+{
+#if VKUSING_PRECOMPILED_SHADER_INFO
+	if(vk_backend.currentProgram->checkUniformState_fragment)
+	{
+		vk_backend.currentProgram->checkUniformState_fragment();
+		return true;
+	}
+#else
+	if (vk_backend.currentProgram->shaderUBO_fragment)
+	{
+		R_VK_CheckFragmentUniformDynamic(vk_backend.currentProgram);
+		return true;
+	}
+#endif
+	return false;
+}
+
 /**
  * 从全局uniform拷贝到当前将要渲染的渲染管线的uniform
  */
@@ -1247,9 +1337,8 @@ static int R_VK_CopyAllUniforms()
 	int uboUpdateMask = 0;
 
 	vk_backend.currentProgram->uboUpdate = false;
-	if(vk_backend.currentProgram->copyUniform_vertex)
+	if (R_VK_CopyVertexUniform())
 	{
-		vk_backend.currentProgram->copyUniform_vertex();
 		if (vk_backend.currentProgram->uboUpdate)
 		{
 			uboUpdateMask |= UTM_VERTEX;
@@ -1257,9 +1346,8 @@ static int R_VK_CopyAllUniforms()
 		}
 	}
 
-	if(vk_backend.currentProgram->copyUniform_fragment)
+	if (R_VK_CopyFragmentUniform())
 	{
-		vk_backend.currentProgram->copyUniform_fragment();
 		if (vk_backend.currentProgram->uboUpdate)
 		{
 			uboUpdateMask |= UTM_FRAGMENT;
@@ -1299,11 +1387,11 @@ static int R_VK_CopyAllUniforms()
 
 	if(uboUpdateMask & UTM_VERTEX)
 	{
-		vk_backend.currentProgram->clearUniformState_vertex();
+		R_VK_ClearVertexUniform();
 	}
 	if(uboUpdateMask & UTM_FRAGMENT)
 	{
-		vk_backend.currentProgram->clearUniformState_fragment();
+		R_VK_ClearFragmentUniform();
 	}
 
 	vk_backend.currentProgram->frameCount = vk_backend.frameCount;
@@ -1318,9 +1406,8 @@ static int R_VK_CheckAllUniforms()
 	int uboUpdateMask = 0;
 
 	vk_backend.currentProgram->uboUpdate = false;
-	if(vk_backend.currentProgram->checkUniformState_vertex)
+	if(R_VK_CheckVertexUniform())
 	{
-		vk_backend.currentProgram->checkUniformState_vertex();
 		if (vk_backend.currentProgram->uboUpdate)
 		{
 			uboUpdateMask |= UTM_VERTEX;
@@ -1328,9 +1415,8 @@ static int R_VK_CheckAllUniforms()
 		}
 	}
 
-	if(vk_backend.currentProgram->checkUniformState_fragment)
+	if(R_VK_CheckFragmentUniform())
 	{
-		vk_backend.currentProgram->checkUniformState_fragment();
 		if (vk_backend.currentProgram->uboUpdate)
 		{
 			uboUpdateMask |= UTM_FRAGMENT;
@@ -1370,11 +1456,11 @@ static int R_VK_CheckAllUniforms()
 
 	if(uboUpdateMask & UTM_VERTEX)
 	{
-		vk_backend.currentProgram->clearUniformState_vertex();
+		R_VK_ClearVertexUniform();
 	}
 	if(uboUpdateMask & UTM_FRAGMENT)
 	{
-		vk_backend.currentProgram->clearUniformState_fragment();
+		R_VK_ClearFragmentUniform();
 	}
 
 	vk_backend.currentProgram->frameCount = vk_backend.frameCount;
@@ -2193,7 +2279,7 @@ void R_VK_Clear(bool color, bool depth, bool stencil)
     if(mask == 0)
         return;
 
-    VK_ClearEXT(mask, vk_backend.dynamicState.clearColor[0], vk_backend.dynamicState.clearColor[1], vk_backend.dynamicState.clearColor[2], vk_backend.dynamicState.clearColor[3], vk_backend.dynamicState.clearDepth, vk_backend.dynamicState.clearStencil, 0, 0, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight);
+    VK_Clear2(mask, vk_backend.dynamicState.clearColor[0], vk_backend.dynamicState.clearColor[1], vk_backend.dynamicState.clearColor[2], vk_backend.dynamicState.clearColor[3], vk_backend.dynamicState.clearDepth, vk_backend.dynamicState.clearStencil, 0, 0, vk_backend.dynamicState.renderWidth, vk_backend.dynamicState.renderHeight);
 }
 
 void R_VK_StencilFunc(int func, int ref, unsigned int mask)
@@ -2697,7 +2783,7 @@ static VKRenderPass_t * R_VK_CreateShadowMappingRenderPass( int index )
 }
 #endif
 
-static VKRenderPass_t * R_VK_GetMainRenderPass( int rst )
+static VKRenderPass_t * R_VK_GetMainRenderPass(int rst)
 {
 	return rst == RST_MAIN_LOAD ? &vk_context.loadRenderPass : &vk_context.renderPass;
 }
@@ -2710,7 +2796,7 @@ static createRenderPass_f renderPassLoadFuncs[RST_END] = {
 };
 static_assert(COUNT_OF(renderPassLoadFuncs) == RST_END, "");
 
-VKRenderPass_t * R_VK_GetRenderPass( int rst )
+VKRenderPass_t * R_VK_GetRenderPass(int rst)
 {
 	VKASSERT(rst >= RST_MAIN_CLEAR && rst < RST_END);
 
@@ -2722,7 +2808,7 @@ VKRenderPass_t * R_VK_GetRenderPass( int rst )
 	return renderPass;
 }
 
-void R_VK_PrintContext(void)
+void R_VK_PrintContext()
 {
     char *str = VK_DebugContext();
 

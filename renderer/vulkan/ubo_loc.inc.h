@@ -27,10 +27,3 @@
 
 #include "ubo_prop_shader.inc.h"
 
-void R_VK_GetUniformLocation_all_clear(VKGlobalUniformObjectLocation_t *ret)
-{
-	for(int i = 0; i < sizeof(VKGlobalUniformObjectLocation_t); i += sizeof(int)) {
-		*((int *)(((char *)(ret)) + i)) = -1;
-	}
-}
-

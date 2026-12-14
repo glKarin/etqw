@@ -3,6 +3,9 @@
 
 #define IDVK_CONTAINER_SIZE_CONFIG 1
 
+// 1=using program precompiled shader struct, else using SPIRV-parsing
+//#define VKUSING_PRECOMPILED_SHADER_INFO 1
+
 #ifdef _MULTITHREAD
 #if 1
 #define VKASSERT_THREAD VKASSERT(!multithreadActive || !renderThread->IsRunning() || Sys_InRenderThread());

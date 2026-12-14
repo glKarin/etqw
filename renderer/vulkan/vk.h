@@ -657,7 +657,7 @@ void VK_LineWidth(float width);
 void VK_DepthBounds(float minz, float maxz);
 void VK_DrawArrays(int first, int count);
 void VK_DrawElements(int count);
-void VK_DrawElementsEXT(const VKBuffer_t *buffer, int count, int type, int offset);
+void VK_DrawElements2(const VKBuffer_t *buffer, int count, int type, int offset);
 void VK_PolygonOffset(float factor, float units);
 void VK_StencilMaskSeparate(int face, unsigned int mask);
 void VK_StencilMask(unsigned int mask);
@@ -671,10 +671,10 @@ void VK_ClearColor(float r, float g, float b, float a);
 void VK_ClearDepth(float depth);
 void VK_ClearStencil(int stencil);
 void VK_ClearDepthStencil(float depth, int stencil);
-void VK_ClearEXT(int mask, float r, float g, float b, float a, float depth, int stencil, int x, int y, int width, int height);
-void VK_ClearColorEXT(float r, float g, float b, float a, int x, int y, int width, int height);
-void VK_ClearDepthEXT(float depth, int x, int y, int width, int height);
-void VK_ClearStencilEXT(int stencil, int x, int y, int width, int height);
-void VK_ClearDepthStencilEXT(float depth, int stencil, int x, int y, int width, int height);
+void VK_Clear2(int mask, float r, float g, float b, float a, float depth, int stencil, int x, int y, int width, int height);
+void VK_ClearColor2(float r, float g, float b, float a, int x, int y, int width, int height);
+void VK_ClearDepth2(float depth, int x, int y, int width, int height);
+void VK_ClearStencil2(int stencil, int x, int y, int width, int height);
+void VK_ClearDepthStencil2(float depth, int stencil, int x, int y, int width, int height);
 
 #endif //_VULKAN_VKCONTEXT_H

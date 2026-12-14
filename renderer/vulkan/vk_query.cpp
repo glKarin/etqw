@@ -12,7 +12,7 @@
 #define currentQueryPool query.queryPool[vk_context.frameIndex]
 #define currentQueryResult query.queryResult[vk_context.frameIndex]
 
-void R_VK_InitQuery(void)
+void R_VK_InitQuery()
 {
     VKZERO(vk_backend.query);
 
@@ -27,7 +27,7 @@ void R_VK_InitQuery(void)
     }
 }
 
-void R_VK_ResetQuery(void)
+void R_VK_ResetQuery()
 {
     if(vk_backend.currentQueryResult.size == 0)
     {
@@ -51,7 +51,7 @@ void R_VK_BeginQuery(bool count)
     VK_BeginQuery(vk_backend.currentQueryPool, vk_backend.currentQueryResult.num, count);
 }
 
-void R_VK_EndQuery(void)
+void R_VK_EndQuery()
 {
     VKASSERT(vk_backend.currentQueryResult.num < vk_backend.currentQueryPool->numQuery);
 
@@ -59,7 +59,7 @@ void R_VK_EndQuery(void)
     vk_backend.currentQueryResult.num++;
 }
 
-void R_VK_GetQueryResult(void)
+void R_VK_GetQueryResult()
 {
     if(vk_backend.query.queryResult[vk_context.frameIndex].num == 0)
         return;
