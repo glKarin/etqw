@@ -67,48 +67,48 @@ extern void RB_GLSL_ExpandMacros(idStr &res, const char *source, const char *mac
 
 static void R_VK_TransformShaderUniform1i(VKUniformBlockMemberMap_t *memory, void *dst, int size)
 {
-	assert(memory->uboOffset >= 0);
-	assert(memory->offset + memory->size <= size);
+	VKASSERT(memory->uboOffset >= 0);
+	VKASSERT(memory->offset + memory->size <= size);
 
 	R_VK_TransformUniform1i(memory->offset, memory->uboOffset, dst);
 }
 
 static void R_VK_TransformShaderUniform1f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
 {
-	assert(memory->uboOffset >= 0);
-	assert(memory->offset + memory->size <= size);
+	VKASSERT(memory->uboOffset >= 0);
+	VKASSERT(memory->offset + memory->size <= size);
 
 	R_VK_TransformUniform1f(memory->offset, memory->uboOffset, dst);
 }
 
 static void R_VK_TransformShaderUniform4f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
 {
-	assert(memory->uboOffset >= 0);
-	assert(memory->offset + memory->size <= size);
+	VKASSERT(memory->uboOffset >= 0);
+	VKASSERT(memory->offset + memory->size <= size);
 
 	R_VK_TransformUniform4f(memory->offset, memory->uboOffset, dst);
 }
 
 static void R_VK_TransformShaderUniform2f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
 {
-	assert(memory->uboOffset >= 0);
-	assert(memory->offset + memory->size <= size);
+	VKASSERT(memory->uboOffset >= 0);
+	VKASSERT(memory->offset + memory->size <= size);
 
 	R_VK_TransformUniform2f(memory->offset, memory->uboOffset, dst);
 }
 
 static void R_VK_TransformShaderUniformMatrix4f(VKUniformBlockMemberMap_t *memory, void *dst, int size)
 {
-	assert(memory->uboOffset >= 0);
-	assert(memory->offset + memory->size <= size);
+	VKASSERT(memory->uboOffset >= 0);
+	VKASSERT(memory->offset + memory->size <= size);
 
 	R_VK_TransformUniformMatrix4f(memory->offset, memory->uboOffset, dst);
 }
 
 static void R_VK_TransformShaderUniform(VKUniformBlockMemberMap_t *memory, void *dst, int size)
 {
-	assert(memory->uboOffset >= 0);
-	assert(memory->offset + memory->size <= size);
+	VKASSERT(memory->uboOffset >= 0);
+	VKASSERT(memory->offset + memory->size <= size);
 
 	R_VK_TransformUniform(memory->offset, memory->uboOffset, dst, memory->size);
 }
@@ -407,10 +407,10 @@ static int RB_VK_ParseSpirvUniformBlock(const VKSpirvResource_t *resource, VKUni
 					for (int i_member = 0; i_member < layout_binding->uniformBlock.numMembers; i_member++) {
 						const VKSpirvUniformMember_t *member = &layout_binding->uniformBlock.members[i_member];
 						VKUniformBlockMemberMap_t *map = &members[i_member];
-						assert(member->name[0]);
+						VKASSERT(member->name[0]);
 
 						int uboOffset = R_VK_GetGlobalUBOShaderOffset(member->name);
-						assert(uboOffset >= 0);
+						VKASSERT(uboOffset >= 0);
 
 						map->name = MD5_BlockChecksum(member->name, (int)strlen(member->name));
 						map->uboOffset = uboOffset;
@@ -472,10 +472,10 @@ static int RB_VK_ParseSpirvSamplers(const VKSpirvResource_t *resource, VKUniform
 			if(layout_binding->type == ST_SAMPLER)
 			{
 				VKUniformSamplerMap_t *map = &ret[num++];
-				assert(layout_binding->sampler.name[0]);
+				VKASSERT(layout_binding->sampler.name[0]);
 
 				int texnum = VKBINDING_TRXTURES_INDEX(layout_binding->sampler.binding);
-				assert(texnum >= 0 && texnum < VKBINDING_MAX_TRXTURE_UNITS);
+				VKASSERT(texnum >= 0 && texnum < VKBINDING_MAX_TRXTURE_UNITS);
 
 				if (texnum > maxUnit)
 					maxUnit = texnum;
@@ -610,13 +610,13 @@ ID_INLINE static void R_VK_TransformUniformObjectDynamic(VKUniformBlockBlockMap_
 
 void R_VK_TransformVertexUniformDynamic(VKShaderProgram_t *program)
 {
-	assert(program->shaderUBO_vertex);
+	VKASSERT(program->shaderUBO_vertex);
 	R_VK_TransformUniformObjectDynamic(program->shaderUBO_vertex, program->ubo_vertex, program->uboSize_vertex);
 }
 
 void R_VK_TransformFragmentUniformDynamic(VKShaderProgram_t *program)
 {
-	assert(program->shaderUBO_fragment);
+	VKASSERT(program->shaderUBO_fragment);
 	R_VK_TransformUniformObjectDynamic(program->shaderUBO_fragment, program->ubo_fragment, program->uboSize_fragment);
 }
 
@@ -637,13 +637,13 @@ ID_INLINE static void R_VK_ClearUniformObjectDynamic(VKUniformBlockBlockMap_t *b
 
 void R_VK_ClearVertexUniformDynamic(VKShaderProgram_t *program)
 {
-	assert(program->shaderUBO_vertex);
+	VKASSERT(program->shaderUBO_vertex);
 	R_VK_ClearUniformObjectDynamic(program->shaderUBO_vertex);
 }
 
 void R_VK_ClearFragmentUniformDynamic(VKShaderProgram_t *program)
 {
-	assert(program->shaderUBO_fragment);
+	VKASSERT(program->shaderUBO_fragment);
 	R_VK_ClearUniformObjectDynamic(program->shaderUBO_fragment);
 }
 
@@ -664,13 +664,13 @@ ID_INLINE static void R_VK_CheckUniformObjectDynamic(VKUniformBlockBlockMap_t *b
 
 void R_VK_CheckVertexUniformDynamic(VKShaderProgram_t *program)
 {
-	assert(program->shaderUBO_vertex);
+	VKASSERT(program->shaderUBO_vertex);
 	R_VK_CheckUniformObjectDynamic(program->shaderUBO_vertex);
 }
 
 void R_VK_CheckFragmentUniformDynamic(VKShaderProgram_t *program)
 {
-	assert(program->shaderUBO_fragment);
+	VKASSERT(program->shaderUBO_fragment);
 	R_VK_CheckUniformObjectDynamic(program->shaderUBO_fragment);
 }
 
@@ -1174,7 +1174,7 @@ static const VKShaderProp_t shaderProps[] = {
 #ifdef _HUMANHEAD
 	SHADER_PROGRAM_PROP_DECL(screeneffect, SHADER_SCREENEFFECT,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_COLOR_BIT,
-		2, TUT_2D, TUT_2D)
+		3, TUT_2D, TUT_NONE, TUT_2D)
 	SHADER_PROGRAM_PROP_DECL(radialblur, SHADER_RADIALBLUR,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_COLOR_BIT,
 		1, TUT_2D)
@@ -1183,7 +1183,7 @@ static const VKShaderProp_t shaderProps[] = {
 		3, TUT_CUBEMAP, TUT_2D, TUT_2D)
 	SHADER_PROGRAM_PROP_DECL(membrane, SHADER_MEMBRANE,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_NORMAL_BIT | VIA_TANGENT_BIT | VIA_BITANGENT_BIT,
-		4, TUT_2D, TUT_2D, TUT_2D, TUT_2D)
+		5, TUT_NONE, TUT_2D, TUT_2D, TUT_2D, TUT_2D)
 	SHADER_PROGRAM_PROP_DECL(screenprocess, SHADER_SCREENPROCESS,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
 		1, TUT_2D)

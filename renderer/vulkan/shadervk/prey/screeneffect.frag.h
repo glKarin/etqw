@@ -6,7 +6,7 @@ GLSL_SHADER const char VK_SCREENEFFECT_FRAG[] =
 "#extension GL_ARB_separate_shader_objects: enable\n"
 "\n"
 "layout(binding = 2, set = 1) uniform sampler2D u_fragmentMap0;\n"
-"layout(binding = 3, set = 1) uniform sampler2D u_fragmentMap2;\n"
+"layout(binding = 4, set = 1) uniform sampler2D u_fragmentMap2;\n"
 "\n"
 "layout(binding = 1, set = 0, std140) uniform UniformBufferObject {\n"
 "    vec4 u_nonPowerOfTwo;\n"
