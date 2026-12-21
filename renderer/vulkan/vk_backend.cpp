@@ -561,7 +561,7 @@ void R_VK_CreatePipeline(VKShaderProgram_t *program)
 	VkBool32 depthWriteEnable = R_VK_GetDepthWriteEnable(program->currentState.st1);
 	VkColorComponentFlags colorWriteMask = R_VK_GetColorWriteMask(program->currentState.st1);
 	VkPolygonMode polygonMode = R_VK_GetPolygonMode(program->currentState.st1);
-	VkCullModeFlags cullMode = R_VK_GetCullMode(program->currentState.st1, vk_backend.isMirror);
+	VkCullModeFlags cullMode = R_VK_GetCullMode(program->currentState.st1, false);
 	VkFrontFace frontFace = R_VK_GetFrontFace(program->currentState.st1);
 
 	VkStencilOp frontFailOp = R_VK_GetStencilFrontFailOp(program->currentState.st2);

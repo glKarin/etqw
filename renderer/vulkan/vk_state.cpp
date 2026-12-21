@@ -963,10 +963,10 @@ const char * R_VK_StateStr(const VKPipelineStateSet_t stateSet)
 			strcat(str, "none");
 			break;
 		case ST_CULL_BACK_BIT:
-			strcat(str, vk_backend.isMirror ? "front" : "back");
+			strcat(str, "back");
 			break;
 		case ST_CULL_FRONT_BIT:
-			strcat(str, vk_backend.isMirror ? "back" : "front");
+			strcat(str, "front");
 			break;
 		case ST_CULL_TWO_SIDES_BIT:
 			strcat(str, "front-back");

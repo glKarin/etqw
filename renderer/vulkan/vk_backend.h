@@ -125,7 +125,7 @@ typedef struct VKBackEnd_s
 	VKRenderPass_t *stageRenderPasses[RST_END];
 	VKRenderPass_t *currentRenderPass;
 
-	bool isMirror;
+	bool inBackendFrame; // 渲染后端是否正在开启
 	bool initialized; // 是否初始化
 } VKBackEnd_t;
 //static_assert(offsetof(VKBackEnd_t, ubo) + offsetof(VKGlobalUniformObject_t, alphaTest) + 4 + 4 == offsetof(VKBackEnd_t, uboState));
