@@ -94,7 +94,7 @@ GLSL_SHADER const char VK_LIQUID_FRAG[] =
 "\n"
 "    // offset by the scaled globalNormal and clamp it to 0.0 - 1.0\n"
 "    R1 = clamp(globalNormal * var_TexCoord6 + R1, 0.0, 1.0);\n"
-"#ifdef _VULKAN // flip texcoord Y\n"
+"#if 0 //def _VULKAN // flip texcoord Y\n"
 "    R1.y = 1.0 - R1.y;\n"
 "#endif\n"
 "\n"

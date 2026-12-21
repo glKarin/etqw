@@ -595,7 +595,7 @@ static void R_VK_EndStagingBuffer(VKStagingBuffer_t *sbuffer)
 		if (queue->blocks.num > r_vkShrinkStagingBuffer.GetInteger())
 		{
 			for (int i = r_vkShrinkStagingBuffer.GetInteger(); i < queue->blocks.num; i++) {
-				common->Printf("[Vulkan] Block %2d memory usage: %d - %d = %d\n", i, queue->blocks.list[i].offset, queue->blocks.list[i].buffer->size, queue->blocks.list[i].remain);
+				Sys_Printf("[Vulkan] Block %2d memory usage: %d - %d = %d\n", i, queue->blocks.list[i].offset, queue->blocks.list[i].buffer->size, queue->blocks.list[i].remain);
 			}
 		}
 	}
