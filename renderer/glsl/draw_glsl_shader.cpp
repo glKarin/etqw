@@ -135,7 +135,7 @@ void RB_GLSL_HandleShaders(void)
 }
 #endif
 
-static void RB_GLSL_PrintShaderSource(const char *filename, const char *source);
+void RB_GLSL_PrintShaderSource(const char *filename, const char *source);
 static int RB_GLSL_LoadShaderProgram(
 		const char *name,
         int type,
@@ -253,6 +253,7 @@ static void RB_GLSL_GetShaderSources(idList<GLSLShaderProp> &ret)
     ret.Append(GLSL_SHADER_SOURCE("radialblur", SHADER_RADIALBLUR, &radialblurShader, RADIALBLUR_VERT, RADIALBLUR_FRAG, "", ""));
 	ret.Append(GLSL_SHADER_SOURCE("liquid", SHADER_LIQUID, &liquidShader, LIQUID_VERT, LIQUID_FRAG, "", ""));
 	ret.Append(GLSL_SHADER_SOURCE("membrane", SHADER_MEMBRANE, &membraneShader, MEMBRANE_VERT, MEMBRANE_FRAG, "", ""));
+    ret.Append(GLSL_SHADER_SOURCE("distort", SHADER_DISTORT, &distortShader, DISTORT_VERT, DISTORT_FRAG, "", ""));
 	ret.Append(GLSL_SHADER_SOURCE("screenprocess", SHADER_SCREENPROCESS, &screenprocessShader, SCREENPROCESS_VERT, SCREENPROCESS_FRAG, "", ""));
 #endif
     ret.Append(GLSL_SHADER_SOURCE("megaTexture", SHADER_MEGATEXTURE, &megaTextureShader, MEGATEXTURE_VERT, MEGATEXTURE_FRAG, "", ""));

@@ -1772,6 +1772,7 @@ typedef enum {
 	SHADER_RADIALBLUR, // deathview
 	SHADER_LIQUID, // liquid
     SHADER_MEMBRANE, // membrane
+    SHADER_DISTORT, // distort
 	SHADER_SCREENPROCESS, // unused
 #endif
     SHADER_MEGATEXTURE,
