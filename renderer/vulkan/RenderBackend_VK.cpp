@@ -123,7 +123,7 @@ void VKGL_FUNC(glReadPixels) (GLint x, GLint y, GLsizei width, GLsizei height, G
 
 	R_VK_AllocStagingReadBuffer(size, &map);
 
-	VK_CopyColorAttachmentImageToBuffer(map.buffer, NULL, x, vk_context.swapchain.height - y - height, width, height, map.offset, width, height, vk_buffer.stagingReadBuffer.currentStagingCommandBuffer);
+	VK_CopyColorAttachmentImageToBuffer(map.buffer, NULL, x, vk_backend.dynamicState.renderHeight - y - height, width, height, map.offset, width, height, vk_buffer.stagingReadBuffer.currentStagingCommandBuffer);
 
 	R_VK_EndStagingReadBuffer(true);
 
