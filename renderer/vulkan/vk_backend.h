@@ -227,8 +227,8 @@ void R_VK_DumpState(VKStateAttrib_t *ret, int mask);
 void R_VK_RestoreState(const VKStateAttrib_t *src, int mask);
 
 void R_VK_UpdateUniformBufferObject();
-void R_VK_BeginFrame();
-void R_VK_EndFrame();
+void R_VK_BeginFrame(bool present);
+void R_VK_EndFrame(bool present);
 void R_VK_UploadImageData(VKImage_t *image, int totalSize, const byte *totalData, int offsets[], int sizes[]);
 void R_VK_UploadImageSubData(VKImage_t *image, int totalSize, const byte *totalData, int level, int offsets[], int sizes[]);
 void R_VK_UploadBufferData(VKBuffer_t *dstBuffer, int size, const void *data, int offset);

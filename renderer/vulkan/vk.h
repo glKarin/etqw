@@ -470,6 +470,8 @@ typedef struct VKContext_s
     VKSwapchain_t swapchain; // 交换链
     uint32_t frameIndex; // 当前帧索引
 
+	bool swapchainImageSemaphoreWaited; // 交换链图像获取信号量是否已经等待过
+	bool swapchainImageAcquired; // 交换链图像是否已经请求
 	bool inCommandRecording; // 当前帧命令缓冲区是否正在记录
 	bool inRenderPass; // 当前帧渲染通道是否开始
 	bool inRenderFrame; // 当前是否在帧begin和end之间
@@ -521,10 +523,8 @@ void VK_SetInitWindowNativeID(void *window);
 void VK_SetInitParm(const VKInitParm_t *parm);
 
 // Frame
-void VK_BeginFrame();
-void VK_EndFrame();
-void VK_ResumeFrame();
-void VK_PauseFrame(bool sync);
+void VK_BeginFrame(bool acquireImage);
+void VK_EndFrame(bool present);
 void VK_FinishFrame();
 void VK_AddCommandSubmitSemaphore(VkSemaphore wait, VkSemaphore sign, VkPipelineStageFlags stage);
 

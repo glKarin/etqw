@@ -6,6 +6,8 @@
 // 1=using program precompiled shader struct, else using SPIRV-parsing
 //#define VKUSING_PRECOMPILED_SHADER_INFO 1
 
+//#define IDVK_ACQUIRE_SWAPCHAIN_IMAGE_PER_RUN_BACKEND_FRAME 0
+
 #ifdef _MULTITHREAD
 #if 1
 #define VKASSERT_THREAD VKASSERT(!multithreadActive || !renderThread->IsRunning() || Sys_InRenderThread());

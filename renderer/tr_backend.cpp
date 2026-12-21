@@ -497,6 +497,14 @@ static void	RB_SetBuffer(const void *data)
 
 	backEnd.frameCount = cmd->frameCount;
 
+#ifdef _VULKAN
+#if !IDVK_ACQUIRE_SWAPCHAIN_IMAGE_PER_RUN_BACKEND_FRAME
+	if (USING_VULKAN)
+	{
+		R_VK_BeginFrame(true); // acquire new swapchain image
+	}
+#endif
+#endif
 #if !defined(GL_ES_VERSION_2_0)
 	qglDrawBuffer(cmd->buffer);
 #endif
@@ -606,6 +614,9 @@ const void	RB_SwapBuffers(const void *data)
 #ifdef _VULKAN
     if (USING_VULKAN)
     {
+#if !IDVK_ACQUIRE_SWAPCHAIN_IMAGE_PER_RUN_BACKEND_FRAME
+		R_VK_EndFrame(true); // present current swapchain image
+#endif
         return;
     }
 #endif
@@ -693,10 +704,12 @@ void RB_ExecuteBackEndCommands(const emptyCommand_t *cmds)
 
 	backEndStartTime = Sys_Milliseconds();
 #ifdef _VULKAN
+#if IDVK_ACQUIRE_SWAPCHAIN_IMAGE_PER_RUN_BACKEND_FRAME
 	if (USING_VULKAN)
 	{
-		R_VK_BeginFrame();
+		R_VK_BeginFrame(true);
 	}
+#endif
 #endif
 
 	// needed for editor rendering
@@ -710,6 +723,14 @@ void RB_ExecuteBackEndCommands(const emptyCommand_t *cmds)
 			case RC_NOP:
 				break;
 			case RC_DRAW_VIEW:
+#ifdef _VULKAN
+#if !IDVK_ACQUIRE_SWAPCHAIN_IMAGE_PER_RUN_BACKEND_FRAME
+				if (USING_VULKAN)
+				{
+					R_VK_BeginFrame(false); // continue to render to current swapchain image
+				}
+#endif
+#endif
 				RB_DrawView(cmds);
 
 				if (((const drawSurfsCommand_t *)cmds)->viewDef->viewEntitys) {
@@ -756,7 +777,11 @@ void RB_ExecuteBackEndCommands(const emptyCommand_t *cmds)
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		R_VK_EndFrame();
+#if !IDVK_ACQUIRE_SWAPCHAIN_IMAGE_PER_RUN_BACKEND_FRAME
+		R_VK_EndFrame(false); // don't present current swapchain image 
+#else
+		R_VK_EndFrame(true);
+#endif
 	}
 #endif
 

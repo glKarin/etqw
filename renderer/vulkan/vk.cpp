@@ -2783,23 +2783,34 @@ static void vk_FillCommandSubmitSemaphore(int *numWaits, VkSemaphore waits[], Vk
 /**
  * 提交当前帧的命令
  */
-static void VK_SubmitCommand()
+static void VK_SubmitCommand(bool waitFence)
 {
     VkSemaphore waitSemaphores[IDVK_QUEUE_SUBMIT_SIZE];
     VkSemaphore signalSemaphores[IDVK_QUEUE_SUBMIT_SIZE];
     VkPipelineStageFlags waitStages[IDVK_QUEUE_SUBMIT_SIZE];
-	waitSemaphores[0] = vk_context.currentFrameImageAvailableSemaphore;
-	signalSemaphores[0] = vk_context.currentFrameRenderFinishedSemaphore;
-	waitStages[0] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-	int numWaits = 1;
-	int numSigns = 1;
+	int numWaits = 0;
+	int numSigns = 0;
+	VKFence_t *fence = NULL;
+	if(!vk_context.swapchainImageSemaphoreWaited)
+	{
+		waitSemaphores[0] = vk_context.currentFrameImageAvailableSemaphore;
+		waitStages[0] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+		vk_context.swapchainImageSemaphoreWaited = true;
+		numWaits++;
+	}
+	if(waitFence)
+	{
+		signalSemaphores[0] = vk_context.currentFrameRenderFinishedSemaphore;
+		numSigns++;
+		fence = &vk_context.currentFrameInFlightFence;
+	}
 	if(vk_context.commandSubmitSemaphorePairs.num > 0)
-		vk_FillCommandSubmitSemaphore(&numWaits, waitSemaphores + 1, waitStages + 1, &numSigns, signalSemaphores + 1);
+		vk_FillCommandSubmitSemaphore(&numWaits, &waitSemaphores[numWaits], &waitStages[numWaits], &numSigns, &signalSemaphores[numSigns]);
 
 	VK_QueueSubmit(&vk_context.graphicsQueue, &vk_context.currentFrameCommand,
 		numWaits, waitSemaphores, waitStages,
 		numSigns, signalSemaphores,
-		&vk_context.currentFrameInFlightFence);
+		fence);
 }
 
 void VK_EndCommandBuffer(VKCommandBuffer_t *commandBuffer)
@@ -2815,7 +2826,7 @@ void VK_EndCommandBuffer(VKCommandBuffer_t *commandBuffer)
 /**
  * 结束记录当前帧的命令缓冲区
  */
-static void VK_EndFrameCommandBuffer()
+static void VK_EndFrameCommandBuffer(bool waitFence)
 {
     if (vk_context.inCommandRecording)
     {
@@ -2823,7 +2834,7 @@ static void VK_EndFrameCommandBuffer()
 
 		VK_EndCommandBuffer(&vk_context.currentFrameCommand);
 
-        VK_SubmitCommand();
+        VK_SubmitCommand(waitFence);
     }
     else
     {
@@ -3377,6 +3388,8 @@ static int VK_WaitSwapchainImage()
     uint32_t imageIndex;
     VkResult result;
 
+	VKASSERT(!vk_context.swapchainImageAcquired);
+
     VK_WaitFrameFence();
 
     result = vkAcquireNextImageKHR(vk_context.device, vk_context.swapchain.swapchain, UINT64_MAX,
@@ -3411,6 +3424,8 @@ static int VK_WaitSwapchainImage()
         vk_context.swapchain.imageIndex = imageIndex;
     }
 
+	vk_context.swapchainImageSemaphoreWaited = false;
+	vk_context.swapchainImageAcquired = true;
     return imageIndex;
 }
 
@@ -3444,6 +3459,8 @@ void VK_Present()
 {
     VkResult result;
 
+	VKASSERT(vk_context.swapchainImageAcquired);
+
     VkSemaphore *waitSemaphores = &vk_context.currentFrameRenderFinishedSemaphore;
 
     VkPresentInfoKHR presentInfo;
@@ -3461,6 +3478,7 @@ void VK_Present()
     {
 		HANDLE_VK_ERROR_EXIT(result, "vkQueuePresentKHR");
     }
+	vk_context.swapchainImageAcquired = false;
 }
 
 /**
@@ -3508,12 +3526,24 @@ void VK_SwapBuffers()
  * 开始渲染当前帧
  * @return 当前帧索引(0 - NUM_INFLIGHT_FRAME-1)
  */
-void VK_BeginFrame()
+void VK_BeginFrame(bool acquireImage)
 {
-    // 记录进入渲染帧
+	VKASSERT(!vk_context.inRenderFrame);
+
+	//printf("bbb %s: %d %d\n", acquireImage?"true":"fals", vk_context.frameIndex, vk_context.swapchain.imageIndex);
+	if(acquireImage)
+	{
+		// 获取当前帧渲染的交换链图像
+		VK_WaitSwapchainImage();
+		vk_context.renderPassStage = RSS_NONE;
+	}
+	else
+	{
+		VK_WaitFrameFence();
+	}
+
+	// 记录进入渲染帧
 	vk_context.inRenderFrame = true;
-    // 获取当前帧渲染的交换链图像
-    VK_WaitSwapchainImage();
     // 重置当前帧的描述符池
     VK_ResetDescriptorPool();
     // 重置并开始当前帧的命令缓冲区
@@ -3521,7 +3551,6 @@ void VK_BeginFrame()
     // 发送将交换链图像布局转为附件布局命令
     VK_ResetSwapchainImageLayout();
     // 重置为使用初始渲染通道
-    vk_context.renderPassStage = RSS_NONE;
     // 发送开始主渲染通道的命令
     //VK_BeginRenderPass();
     //return vk_context.frameIndex;
@@ -3530,49 +3559,31 @@ void VK_BeginFrame()
 /**
  * 结束当前帧的渲染
  */
-void VK_EndFrame()
+void VK_EndFrame(bool present)
 {
+	VKASSERT(vk_context.inRenderFrame);
+	//printf("eee %s: %d %d\n", present?"true":"fals", vk_context.frameIndex, vk_context.swapchain.imageIndex);
+
     // 发送结束主渲染通道命令
     //VK_EndRenderPass();
     // 发送将交换链图像布局转为呈现布局命令
     VK_ChangeImageLayout(&vk_context.currentSwapchainImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0, vk_context.currentFrameCommandBuffer);
     // 结束当前使用的命令缓冲区
-    VK_EndFrameCommandBuffer();
-    // 呈现
-    VK_Present();
-    // 切换下个帧
-    VK_SwapBuffers();
-    // 记录离开渲染帧
+    VK_EndFrameCommandBuffer(present);
+	// 记录离开渲染帧
 	vk_context.inRenderFrame = false;
-}
-
-void VK_ResumeFrame()
-{
-	VKASSERT(vk_context.inRenderFrame);
-    // 重置并开始当前帧的命令缓冲区
-    VK_BeginFrameCommandBuffer();
-}
-
-void VK_PauseFrame(bool sync)
-{
-	VKASSERT(vk_context.inRenderFrame);
-    // 结束当前使用的命令缓冲区
-    VK_EndFrameCommandBuffer();
-	// 
-	if(sync)
-		VK_WaitFrameFence();
-}
-
-void VK_FinishFrame()
-{
-	VKASSERT(vk_context.inRenderFrame);
-	VKASSERT(!vk_context.inCommandRecording);
-    // 呈现
-    VK_Present();
-    // 切换下个帧
-    VK_SwapBuffers();
-    // 记录离开渲染帧
-	vk_context.inRenderFrame = false;
+	if(present)
+	{
+		// 呈现
+		VK_Present();
+		// 切换下个帧
+		VK_SwapBuffers();
+	}
+	else
+	{
+		// 切换下个帧
+		VK_SwapBuffers();
+	}
 }
 
 /**
@@ -5722,7 +5733,7 @@ void VK_QueueSubmit(const VKQueue_t *queue, VKCommandBuffer_t *commandBuffer, in
 
 	VKASSERT(commandBuffer->state == CBS_END);
 	VKASSERT(!fence || fence->state == FS_RESET);
-	VKASSERT(commandBuffer->queueFamilyIndex == queue->familyIndex);
+	//VKASSERT(commandBuffer->queueFamilyIndex == queue->familyIndex);
 
 	VkSubmitInfo submitInfo;
 	VKZERO(submitInfo);

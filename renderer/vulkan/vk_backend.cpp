@@ -1677,10 +1677,25 @@ static void R_VK_ResetGlobalState()
 /**
  * 开始渲染新帧
  */
-void R_VK_BeginFrame()
+void R_VK_BeginFrame(bool acquireImage)
 {
+	if(vk_backend.inBackendFrame)
+		return;
+
+	vk_backend.inBackendFrame = true;
+	if(acquireImage)
+	{
+		if(vk_context.swapchainImageAcquired)
+			acquireImage = false;
+	}
+	else
+	{
+		if(!vk_context.swapchainImageAcquired)
+			acquireImage = true;
+	}
+
     // 上下文开始下一帧
-    VK_BeginFrame();
+    VK_BeginFrame(acquireImage);
 	// 重置该帧要用到的临时缓冲区
 	R_VK_VertexCacheBeginFrame();
 	// 销毁上一次该帧的要释放的缓冲区
@@ -1713,8 +1728,11 @@ void R_VK_BeginFrame()
 /**
  * 结束渲染当前帧
  */
-void R_VK_EndFrame()
+void R_VK_EndFrame(bool present)
 {
+	if(!vk_backend.inBackendFrame)
+		return;
+
     // 发送结束主渲染通道命令
     R_VK_EndRenderPass();
 	R_VK_SetRenderPass(NULL, 0, 0);
@@ -1726,11 +1744,12 @@ void R_VK_EndFrame()
 	R_VK_VertexCacheEndFrame();
 
 	// 上下文结束本帧
-	VK_EndFrame();
+	VK_EndFrame(present);
 
 #ifdef _VULKAN_MEM_H
 	//VK_ListMemory(false);
 #endif
+	vk_backend.inBackendFrame = false;
 }
 
 /**
