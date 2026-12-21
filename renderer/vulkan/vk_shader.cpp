@@ -23,6 +23,7 @@ extern idCVar harm_r_useGLSLShaderBinaryCache;
 extern bool RB_GLSL_CacheShaderBinary(GLuint program, const char *name, const idStr &vertexSource, const idStr &fragmentSource, int type, bool external);
 extern bool RB_GLSL_LoadShaderBinaryCache(shaderProgram_t *shaderProgram, const char *name, const idStr &vertexSource, const idStr &fragmentSource, int type, bool external);
 extern bool RB_GLSL_LoadShaderBinaryCacheUncheck(shaderProgram_t *shaderProgram, const char *name, int type, bool external);
+extern void RB_GLSL_PrintShaderSource(const char *filename, const char *source);
 
 extern bool shaderRequired;
 #if !defined(_MSC_VER)
@@ -785,11 +786,17 @@ static int RB_VK_LoadShaderProgram(
     	{
     		vertexSpirvLength = VK_GLSL_LoadShaderData(vertexFullPath.c_str(), vertexShaderStr.c_str(), &vertexSpirv, SST_VERTEX, VKGLSL_SPIRV_OPTIMIZATION, macros);
     		if (vertexSpirvLength <= 0)
+			{
+				RB_GLSL_PrintShaderSource(vertexFullPath, vertexShaderStr);
     			break;
+			}
 
     		fragmentSpirvLength = VK_GLSL_LoadShaderData(fragmentFullPath.c_str(), fragmentShaderStr.c_str(), &fragmentSpirv, SST_FRAGMENT, VKGLSL_SPIRV_OPTIMIZATION, macros);
     		if (fragmentSpirvLength <= 0)
+			{
+				RB_GLSL_PrintShaderSource(fragmentFullPath, fragmentShaderStr);
     			break;
+			}
 
     		success = RB_VK_CreateShaderSpirv(name, vertexSpirv, vertexSpirvLength, fragmentSpirv, fragmentSpirvLength, ret);
     		if (!success)
@@ -845,11 +852,23 @@ static int RB_VK_LoadShaderProgram(
 	{
 		vertexSpirvLength = VK_GLSL_LoadShaderData(vertexFullPath.c_str(), vs.c_str(), &vertexSpirv, SST_VERTEX, VKGLSL_SPIRV_OPTIMIZATION, macros);
 		if (vertexSpirvLength <= 0)
+		{
+			idStr innerName("<builtin>/");
+			innerName.Append(name);
+			innerName.Append(".vert");
+			RB_GLSL_PrintShaderSource(innerName.c_str(), vs);
 			break;
+		}
 
 		fragmentSpirvLength = VK_GLSL_LoadShaderData(fragmentFullPath.c_str(), fs.c_str(), &fragmentSpirv, SST_FRAGMENT, VKGLSL_SPIRV_OPTIMIZATION, macros);
 		if (fragmentSpirvLength <= 0)
+		{
+			idStr innerName("<builtin>/");
+			innerName.Append(name);
+			innerName.Append(".frag");
+			RB_GLSL_PrintShaderSource(innerName.c_str(), fs);
 			break;
+		}
 
 		success = RB_VK_CreateShaderSpirv(name, vertexSpirv, vertexSpirvLength, fragmentSpirv, fragmentSpirvLength, ret);
 
@@ -1184,6 +1203,9 @@ static const VKShaderProp_t shaderProps[] = {
 	SHADER_PROGRAM_PROP_DECL(membrane, SHADER_MEMBRANE,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_NORMAL_BIT | VIA_TANGENT_BIT | VIA_BITANGENT_BIT,
 		5, TUT_NONE, TUT_2D, TUT_2D, TUT_2D, TUT_2D)
+	SHADER_PROGRAM_PROP_DECL(distort, SHADER_DISTORT,
+		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT | VIA_NORMAL_BIT | VIA_TANGENT_BIT | VIA_BITANGENT_BIT,
+		2, TUT_2D, TUT_2D)
 	SHADER_PROGRAM_PROP_DECL(screenprocess, SHADER_SCREENPROCESS,
 		VIA_VERTEX_BIT | VIA_TEXCOORD_BIT,
 		1, TUT_2D)

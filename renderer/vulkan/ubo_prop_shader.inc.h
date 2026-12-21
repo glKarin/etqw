@@ -645,6 +645,21 @@ UBO_FRAGMENT_PROC_BEGIN(screenprocess)
 	UBO_VEC4_N_PROC(fragmentParm, 3);
 UBO_FRAGMENT_PROC_END(screenprocess)
 
+
+UBO_VERTEX_PROC_BEGIN(distort)
+	UBO_MAT4_PROC(modelViewProjectionMatrix);
+	UBO_MAT4_PROC(projectionMatrix);
+	UBO_MAT4_PROC(modelViewMatrix);
+	UBO_VEC4_N_PROC(vertexParm, 0);
+	UBO_VEC4_N_PROC(vertexParm, 1);
+	UBO_VEC4_N_PROC(uniformParm, 5);
+UBO_VERTEX_PROC_END(distort)
+
+UBO_FRAGMENT_PROC_BEGIN(distort)
+	UBO_VEC4_PROC(nonPowerOfTwo);
+	UBO_VEC4_PROC(windowCoords);
+UBO_FRAGMENT_PROC_END(distort)
+
 #endif
 
 
