@@ -96,6 +96,15 @@ const unsigned int DDSF_COMPLEX         = 0x00000008l;
 const unsigned int DDSF_TEXTURE         = 0x00001000l;
 const unsigned int DDSF_MIPMAP          = 0x00400000l;
 
+// dwCaps2 flags
+const unsigned int DDSF_CUBEMAP         = 0x00000200l;
+const unsigned int DDSF_CUBEMAP_POSITIVEX = 0x00000400l;
+const unsigned int DDSF_CUBEMAP_NEGATIVEX = 0x00000800l;
+const unsigned int DDSF_CUBEMAP_POSITIVEY = 0x00001000l;
+const unsigned int DDSF_CUBEMAP_NEGATIVEY = 0x00002000l;
+const unsigned int DDSF_CUBEMAP_POSITIVEZ = 0x00004000l;
+const unsigned int DDSF_CUBEMAP_NEGATIVEZ = 0x00008000l;
+
 #define DDS_MAKEFOURCC(a, b, c, d) ((a) | ((b) << 8) | ((c) << 16) | ((d) << 24))
 
 typedef struct {
@@ -124,6 +133,124 @@ typedef struct {
 	unsigned int dwReserved2[3];
 } ddsFileHeader_t;
 
+typedef struct {
+	unsigned int magic;
+	ddsFileHeader_t header;
+	char data[4];
+} ddsFile_t;
+
+typedef struct imageMipmapLevel_s
+{
+	int width;
+	int height;
+	int offset;
+	int length;
+} imageMipmapLevel_t;
+
+typedef struct imageMipmap_s
+{
+	idList<imageMipmapLevel_t> mipmaps;
+	idList<byte> data;
+
+	void AppendLevel(int w, int h, const void *imgData) {
+		imageMipmapLevel_t &lod = mipmaps.Alloc();
+		lod.width = w;
+		lod.height = h;
+		lod.offset = data.Num();
+		lod.length = w * h * 4;
+
+		data.AppendPODData(imgData, w * h * 4);
+	}
+
+	void AppendCubeLevel(int w, int h, const void *imgData[6]) {
+		imageMipmapLevel_t &lod = mipmaps.Alloc();
+		lod.width = w;
+		lod.height = h;
+		lod.offset = data.Num();
+		int byteSize = w * h * 4;
+		lod.length = byteSize * 6;
+
+		for (int i = 0 ; i < 6 ; i++) {
+			data.AppendPODData(imgData[i], byteSize);
+		}
+	}
+
+	void AppendCompressedLevel(int w, int h, const void *imgData, int dataSize) {
+		imageMipmapLevel_t &lod = mipmaps.Alloc();
+		lod.width = w;
+		lod.height = h;
+		lod.offset = data.Num();
+		lod.length = dataSize;
+
+		data.AppendPODData(imgData, dataSize);
+	}
+
+	void AppendEmptyCompressedLevel(int w, int h) {
+		imageMipmapLevel_t &lod = mipmaps.Alloc();
+		lod.width = w;
+		lod.height = h;
+		lod.offset = data.Num();
+		lod.length = 0;
+	}
+
+	void AppendCompressedCubeLevelData(const void *imgData, int dataSize) {
+		assert(mipmaps.Num() > 0);
+
+		imageMipmapLevel_t &lod = mipmaps[mipmaps.Num() - 1];
+		lod.length += dataSize;
+		data.AppendPODData(imgData, dataSize);
+	}
+
+	void Clear() {
+		mipmaps.Clear();
+		data.Clear();
+	}
+
+	int DataSize() const {
+		return data.Num();
+	}
+	const byte * DataPtr() const {
+		return data.Ptr();
+	}
+
+	int NumLevels() const {
+		return mipmaps.Num();
+	}
+	const imageMipmapLevel_t * LodPtr() const {
+		return mipmaps.Ptr();
+	}
+
+	const imageMipmapLevel_t & GetMipmap(int level) const {
+		return mipmaps[level];
+	}
+
+	const byte * GetData(int level) const {
+		return &data[mipmaps[level].offset];
+	}
+
+	int Width(int level) const {
+		return level < mipmaps.Num() ? mipmaps[level].width : -1;
+	}
+	int Height(int level) const {
+		return level < mipmaps.Num() ? mipmaps[level].height : -1;
+	}
+
+	int SkipMipmaps(int uploadWidth, int uploadHeight) const {
+		if (mipmaps.Num() == 0)
+			return -1;
+
+		int skipMip = 0;
+		for(int i = 0; i < mipmaps.Num(); i++)
+		{
+			const imageMipmapLevel_t &mipmap = mipmaps[i];
+			if (mipmap.width > uploadWidth || mipmap.height > uploadHeight)
+				skipMip++;
+			else
+				break;
+		}
+		return skipMip;
+	}
+} imageMipmap_t;
 
 // increasing numeric values imply more information is stored
 typedef enum {
@@ -270,7 +397,7 @@ class idImage
 		                              textureRepeat_t repeat, textureDepth_t depth);
 #endif
 
-		int		GenerateImageETC(int width, int height,
+		bool		GenerateImageETC(const byte *pic, int width, int height,
 		                              textureFilter_t filter, bool allowDownSize,
 		                              textureRepeat_t repeat, textureDepth_t depth);
 
@@ -288,6 +415,9 @@ class idImage
 		                                textureRepeat_t repeat, textureDepth_t minDepth);
 #endif
 		void		GenerateCubeImage(const byte *pic[6], int size,
+		                                  textureFilter_t filter, bool allowDownSize,
+		                                  textureDepth_t depth);
+		bool		GenerateCubeImageETC(const byte *pic[6], int size,
 		                                  textureFilter_t filter, bool allowDownSize,
 		                                  textureDepth_t depth);
 

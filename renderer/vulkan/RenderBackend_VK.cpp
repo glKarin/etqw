@@ -9,6 +9,11 @@ extern int GL_GetDrawMode(GLenum mode);
 
 void VKGL_FUNC(glVertexAttribPointer) (GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void *pointer)
 {
+	VKUNUSED(size);
+	VKUNUSED(type);
+	VKUNUSED(normalized);
+	VKUNUSED(stride);
+
 	if (index == PC_ATTRIB_INDEX_VERTEX) // only binding if vertex position(xyz is starting in idDrawVert)
 	{
 		//printf("xxx %p %p\n", pointer,vertexCache.BufferBinding_VK());
@@ -61,10 +66,18 @@ static int GL_GetTextureType(GLenum target)
 			return TUT_CUBEMAP;
 		case GL_TEXTURE_2D_ARRAY:
 			return TUT_2D_ARRAY;
-			break;
 		default:
 			return -1;
 	}
+}
+
+static VKImage_t * R_VK_GetBindTexture(GLenum target)
+{
+	int tut = GL_GetTextureType(target);
+	if (tut == -1)
+		return NULL;
+
+	return vk_backend.tmu[tut][vk_backend.currenttmu];
 }
 
 void VKGL_FUNC(glBindTexture)( GLenum target, GLuint texture )
@@ -95,30 +108,18 @@ void * R_VK_VertexAttribPointer (GLint size, const void *pointer)
 	return (idDrawVert *)vertexCache.Position_VK(vertCache);
 }
 
-float srgb_to_linear_f(float x)
-{
-	if (x < 0.04045f)
-		return x / 12.92f;
-	return powf((x + 0.055f) / 1.055f, 2.4f);
-}
-
-// 输入：srgb编码的字节 0~255
-// 输出：线性 0~255 的uint8
-uint8_t srgb_byte_to_linear_rgba8(uint8_t src)
-{
-	float f = src / 255.0f;
-	float lin = srgb_to_linear_f(f);
-	if (lin < 0.f) lin = 0.f;
-	if (lin > 1.f) lin = 1.f;
-	return (uint8_t)(lin * 255.0f + 0.5f);
-}
-
+//bool fff;
+//idStr nnn;
 void VKGL_FUNC(glReadPixels) (GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void *pixels)
 {
+	VKUNUSED(format);
+	VKUNUSED(type);
+
 	int size = width * height * 4;
 	VKBufferMap_t map;
 	VKZERO(map);
 
+	//VK_WaitDeviceIdle();
 	R_VK_BeginStagingReadBuffer();
 
 	R_VK_AllocStagingReadBuffer(size, &map);
@@ -127,25 +128,51 @@ void VKGL_FUNC(glReadPixels) (GLint x, GLint y, GLsizei width, GLsizei height, G
 
 	R_VK_EndStagingReadBuffer(true);
 
-	//VK_WaitIdle();
+	//VK_WaitDeviceIdle();
 
 	//VK_ReadBuffer(map.buffer, pixels, map.offset, map.size, map.ptr);
 	memcpy(pixels, map.ptr, size);
 
 #if 0
-
-	byte *dst = (byte *)pixels;
-	for (int i = 0; i < width * height; i++)
-	{
-		int off = i * 4;
-		dst[off + 0] = srgb_byte_to_linear_rgba8(dst[off + 0]);
-		dst[off + 1] = srgb_byte_to_linear_rgba8(dst[off + 1]);
-		dst[off + 2] = srgb_byte_to_linear_rgba8(dst[off + 2]);
-		dst[off + 3] = dst[off + 3]; // alpha不变
-	}
-
-	R_WritePNG("test_capture.png", (const byte *)dst, width, height, 4, false);
+	static int iii;
+	R_WritePNG(va("pp/ccc_%d_%s_%d_%s_%d_%d_%d_%d.png",iii++, fff?"FFF":"___", vk_backend.frameCount, nnn.c_str(), x,y,width,height), (const byte *)pixels, width, height, 4, false);
 #endif
+}
+
+void VKGL_FUNC(glPixelStorei) (GLenum pname, GLint param)
+{
+	VKUNUSED(pname);
+	VKUNUSED(param);
+}
+
+GLsizei vkgl_getTexImageSize = 0;
+
+void VKGL_FUNC(glGetTexImage) (GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels)
+{
+	VKUNUSED(format);
+	VKUNUSED(type);
+
+	VKImage_t *image = R_VK_GetBindTexture(target);
+	if (!image)
+		return;
+
+	VKBufferMap_t map;
+	VKZERO(map);
+
+	R_VK_BeginStagingReadBuffer();
+
+	R_VK_AllocStagingReadBuffer(vkgl_getTexImageSize, &map);
+
+	VK_CopyImageToBuffer(map.buffer, image, level, image->width, image->height, map.offset, vk_buffer.stagingReadBuffer.currentStagingCommandBuffer);
+
+	R_VK_EndStagingReadBuffer(true);
+
+	memcpy(pixels, map.ptr, vkgl_getTexImageSize);
+}
+
+void VKGL_FUNC(glGetCompressedTexImage) (GLenum target, GLint lod, GLvoid *img)
+{
+	vkglGetTexImage(target, lod, 0, GL_UNSIGNED_BYTE, img);
 }
 
 /**
@@ -162,9 +189,9 @@ void R_VK_ClipSpaceZAndFlipY( float dst[ 16 ], const float src[ 16 ] )
 	}
 	for ( int col = 0; col < 4; col++ )
 	{
-		// Z: [-1,1] -> [0,1]
+		// Clip Z: [-1,1] -> [0,1]
 		dst[ col * 4 + 2 ] = 0.5f * ( src[ col * 4 + 2 ] + src[ col * 4 + 3 ] );
-		// Y 轴翻转：NDC Y = -Y
+		// Flip Y: NDC Y = -Y
 		dst[ col * 4 + 1 ] = -src[ col * 4 + 1 ];
 	}
 }
@@ -179,12 +206,12 @@ void R_VK_ClipSpaceZAndFlipY_RowMajor( float dst[ 16 ], const float src[ 16 ] )
 {
 	if (dst != src) memcpy(dst, src, 16 * sizeof(float));
 
-	// 行主序：m[row*4+col]
+	// Row-major: m[row*4+col]
 	for (int col = 0; col < 4; col++)
 	{
-		// 第2行 = 0.5 * 第2行 + 0.5 * 第3行（Z修正）
+		// Clip Z: [-1,1] -> [0,1]
 		dst[2 * 4 + col] = 0.5f * (src[2 * 4 + col] + src[3 * 4 + col]);
-		// 翻转第1行（Y）
+		// Flip Y: NDC Y = -Y
 		dst[1 * 4 + col] = -src[1 * 4 + col];
 	}
 }
@@ -197,7 +224,7 @@ void R_VK_ClipSpaceZ( float dst[ 16 ], const float src[ 16 ] )
 	}
 	for ( int col = 0; col < 4; col++ )
 	{
-		// Z: [-1,1] -> [0,1]
+		// Clip Z: [-1,1] -> [0,1]
 		dst[ col * 4 + 2 ] = 0.5f * ( src[ col * 4 + 2 ] + src[ col * 4 + 3 ] );
 	}
 }
@@ -210,7 +237,7 @@ void R_VK_FlipY( float dst[ 16 ], const float src[ 16 ] )
 	}
 	for ( int col = 0; col < 4; col++ )
 	{
-		// Y 轴翻转：NDC Y = -Y
+		// Flip Y: NDC Y = -Y
 		dst[ col * 4 + 1 ] = -src[ col * 4 + 1 ];
 	}
 }
