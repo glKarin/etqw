@@ -549,7 +549,7 @@ extern BOOL(WINAPI * qwglSwapLayerBuffers)(HDC, UINT);
 #define qglEnableClientState glEnableClientState
 #define qglPushAttrib glPushAttrib
 #define qglPopAttrib glPopAttrib
-#define qglPolygonMode glPolygonMode
+//#define qglPolygonMode glPolygonMode
 #define qglRasterPos2f glRasterPos2f
 #define qglRasterPos3f glRasterPos3f
 #define qglRasterPos3fv glRasterPos3fv

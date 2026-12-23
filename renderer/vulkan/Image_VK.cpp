@@ -141,16 +141,6 @@ bool R_VK_DisableUploadImage(void)
 
 extern byte	mipBlendColors[16][4];
 
-typedef struct VKImageMipmap_s
-{
-	int width;
-	int height;
-	int offset;
-	int length;
-} VKImageMipmap_t;
-
-typedef idList<VKImageMipmap_t> VKImageMipmapList;
-
 #if 0
 static int Image_CalcMipmapLevels(int scaled_width, int scaled_height, int *sizes)
 {
@@ -418,7 +408,7 @@ VkSampler R_VK_GetSampler(textureFilter_t linear, textureRepeat_t repeat, bool d
 	return R_VK_AllocSampler(filters.minLinear, filters.magLinear, filters.mipmapLinear, repeats.repeatS, repeats.repeatT, repeats.repeatU, depthCmp, filters.usingMipmap ? lod : 0.0f);
 }
 
-static int R_VK_AllocImageBuffer(VKImage_t *image, int size, const uint8_t *data, const VKImageMipmap_t *mipmaps, int numLods)
+static int R_VK_AllocImageBuffer(VKImage_t *image, int size, const uint8_t *data, const imageMipmapLevel_t *mipmaps, int numLods)
 {
 	if(!data)
 		return 0;
@@ -669,14 +659,9 @@ void idImage::GenerateImage_VK(const byte *pic, int width, int height,
 
 	miplevel = 0;
 
-	idList<byte> imgData;
-	imgData.AppendPODData(scaledBuffer, scaled_width * scaled_height * 4);
-	VKImageMipmapList mipmapList;
-	VKImageMipmap_t &base = mipmapList.Alloc();
-	base.width = scaled_width;
-	base.height = scaled_height;
-	base.offset = 0;
-	base.length = scaled_width * scaled_height * 4;
+	imageMipmap_t imgData;
+	imgData.AppendLevel(scaled_width, scaled_height, scaledBuffer);
+
 	int baseWidth = scaled_width;
 	int baseHeight = scaled_height;
 
@@ -713,12 +698,7 @@ void idImage::GenerateImage_VK(const byte *pic, int width, int height,
 		}
 
 		// upload the mip map
-		VKImageMipmap_t &lod = mipmapList.Alloc();
-		lod.width = scaled_width;
-		lod.height = scaled_height;
-		lod.offset = imgData.Num();
-		lod.length = scaled_width * scaled_height * 4;
-		imgData.AppendPODData(scaledBuffer, scaled_width * scaled_height * 4);
+		imgData.AppendLevel(scaled_width, scaled_height, scaledBuffer);
 
 		//R_WritePNG(va("list/%s_%d.png", imgName.c_str(), miplevel + 1), scaledBuffer, scaled_width, scaled_height, 4);
 	}
@@ -732,9 +712,9 @@ void idImage::GenerateImage_VK(const byte *pic, int width, int height,
 	VkSampler sampler = R_VK_GetSampler(filter, repeat, false, vk_image->mipLevels - 1);
 	vk_image->sampler = sampler;
 
-	VKASSERT(mipmapList.Num() == vk_image->mipLevels);
+	VKASSERT(imgData.NumLevels() == vk_image->mipLevels);
 
-	R_VK_AllocImageBuffer(vk_image, imgData.Num(), imgData.Ptr(), mipmapList.Ptr(), mipmapList.Num());
+	R_VK_AllocImageBuffer(vk_image, imgData.DataSize(), imgData.DataPtr(), imgData.LodPtr(), imgData.NumLevels());
 }
 
 /*
@@ -796,21 +776,12 @@ void idImage::GenerateCubeImage_VK(const byte *pic[6], int size,
 	Bind();
 
 	// no other clamp mode makes sense
-	idList<byte> imgData;
-	VKImageMipmapList mipmapList;
+	imageMipmap_t imgData;
 
 	// upload the base level
-	VKImageMipmap_t &base = mipmapList.Alloc();
-	base.width = scaled_width;
-	base.height = scaled_height;
-	base.offset = 0;
-	base.length = scaled_width * scaled_height * 4;
+	imgData.AppendCubeLevel(scaled_width, scaled_height, (const void **)pic);
 	int baseWidth = scaled_width;
 	int baseHeight = scaled_height;
-	int byteSize = scaled_width * scaled_height * 4;
-	for (i = 0 ; i < 6 ; i++) {
-		imgData.AppendPODData(pic[i], byteSize);
-	}
 
 	// create and upload the mip map levels
 	int		miplevel;
@@ -825,16 +796,7 @@ void idImage::GenerateCubeImage_VK(const byte *pic[6], int size,
 	while (scaled_width > 1) {
 		int lodWidth = scaled_width / 2;
 		int lodHeight = scaled_height / 2;
-		VKImageMipmap_t &lod = mipmapList.Alloc();
-		lod.width = lodWidth;
-		lod.height = lodHeight;
-		lod.offset = imgData.Num();
-		lod.length = lodWidth * lodHeight * 4;
-		byteSize = lodWidth * lodHeight * 4;
-		for (i = 0 ; i < 6 ; i++) {
-			imgData.AppendPODData(shrunk[i], byteSize);
-			//R_WritePNG(va("cubelist/%s_%d_%d.png", imgName.c_str(), i, miplevel), shrunk[i], lodWidth, lodHeight, 4);
-		}
+		imgData.AppendCubeLevel(lodWidth, lodHeight, (const void **)shrunk);
 
 		for (i = 0 ; i < 6 ; i++) {
 			byte	*shrunken;
@@ -859,9 +821,9 @@ void idImage::GenerateCubeImage_VK(const byte *pic[6], int size,
 	VkSampler sampler = R_VK_GetSampler(filter, TR_REPEAT, false, vk_image->mipLevels - 1);
 	vk_image->sampler = sampler;
 
-	VKASSERT(mipmapList.Num() == vk_image->mipLevels);
+	VKASSERT(imgData.NumLevels() == vk_image->mipLevels);
 
-	R_VK_AllocImageBuffer(vk_image, imgData.Num(), imgData.Ptr(), mipmapList.Ptr(), mipmapList.Num());
+	R_VK_AllocImageBuffer(vk_image, imgData.DataSize(), imgData.DataPtr(), imgData.LodPtr(), imgData.NumLevels());
 }
 
 void idImage::GenerateDepthStencilImage_VK( int width, int height, bool allowDownSizeParm, textureFilter_t filterParm, textureRepeat_t repeatParm, int component, int stencilComponent, bool compare )
@@ -1247,6 +1209,18 @@ void idImage::CopyFramebuffer_VK(int x, int y, int imageWidth, int imageHeight, 
 		R_VK_CopyColorAttachmentImage(vk_image, x, y+imageHeight-1, imageWidth, 1, 0, imageHeight, imageWidth, 1, flipY);
 	}
 
+#if 0
+	//if(!flipY)
+	{
+		extern bool fff;
+		extern idStr nnn;
+		fff = flipY;
+		nnn = imgName;
+		void *ptr = malloc(imageWidth*imageHeight*4);
+		qglReadPixels(x,y,imageWidth, imageHeight,0,0,ptr);
+		free(ptr);
+	}
+#endif
 	backEnd.c_copyFrameBuffer++;
 
 	if(inRenderPass)
@@ -1653,8 +1627,7 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 	int baseWidth = -1;
 	int baseHeight = -1;
 
-	idList<byte> imgData;
-	VKImageMipmapList mipmapList;
+	imageMipmap_t imgData;
 
 	for (int i = 0 ; i < numMipmaps; i++) {
 		int size = 0;
@@ -1675,22 +1648,12 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 				if(baseHeight < 0)
 					baseHeight = uh;
 				//qglCompressedTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, size, imagedata);
-				VKImageMipmap_t &lod = mipmapList.Alloc();
-				lod.width = uw;
-				lod.height = uh;
-				lod.offset = imgData.Num();
-				lod.length = size;
-				imgData.AppendPODData(imagedata, size);
+				imgData.AppendLevel(uw, uh, imagedata);
 			}
 #if 1
 			else {
 				//qglTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, externalFormat, GL_UNSIGNED_BYTE, imagedata);
-				VKImageMipmap_t &lod = mipmapList.Alloc();
-				lod.width = uw;
-				lod.height = uh;
-				lod.offset = imgData.Num();
-				lod.length = size;
-				imgData.AppendPODData(imagedata, size);
+				imgData.AppendLevel(uw, uh, imagedata);
 			}
 #endif
 		}
@@ -1719,9 +1682,9 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 
 	Bind();
 
-	VK_CreateImage(vk_image, baseWidth, baseHeight, format, false, 1, mipmapList.Num(), IU_SAMPLER, 0, false);
+	VK_CreateImage(vk_image, baseWidth, baseHeight, format, false, 1, imgData.NumLevels(), IU_SAMPLER, 0, false);
 	SetDebugInfo_VK(false);
-	R_VK_AllocImageBuffer(vk_image, imgData.Num(), imgData.Ptr(), mipmapList.Ptr(), mipmapList.Num());
+	R_VK_AllocImageBuffer(vk_image, imgData.DataSize(), imgData.DataPtr(), imgData.LodPtr(), imgData.NumLevels());
 
 	SetImageFilterAndRepeat_VK();
 }

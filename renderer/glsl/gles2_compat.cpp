@@ -958,14 +958,20 @@ GLRB_API void glRectf(GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2)
 
 GLRB_API void glPolygonMode(GLenum face, GLenum mode)
 {
-    (void)face;
 #ifdef _VULKAN
 	if(USING_VULKAN)
 		vkglPolygonMode(face, mode);
 	else
+	{
 #endif
-    gl_PolygonMode = mode;
-};
+	if (qglPolygonMode)
+	    qglPolygonMode(face, mode);
+    else
+        gl_PolygonMode = mode;
+#ifdef _VULKAN
+    }
+#endif
+}
 
 GLRB_API void glVertex3f(GLfloat x, GLfloat y, GLfloat z)
 {

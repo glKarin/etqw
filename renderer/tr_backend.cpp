@@ -32,9 +32,6 @@ If you have questions concerning this license or the applicable additional terms
 
 #ifdef GL_ES_VERSION_2_0
 #include "glsl/gles2_compat.h"
-#if !defined(qglPolygonMode)
-#define qglPolygonMode glPolygonMode
-#endif
 #endif
 
 
