@@ -1162,7 +1162,7 @@ void GLimp_SwapBuffers() {
 #ifdef _VULKAN
     if (USING_VULKAN)
     {
-        R_VK_EndFrame();
+        R_VK_EndFrame(true);
         return;
     }
 #endif

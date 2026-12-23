@@ -592,8 +592,11 @@ static void GLimp_UpdateSwapInterval( void )
 void GLimp_SwapBuffers()
 {
 #ifdef _VULKAN
-    if (USING_VULKAN)
-        return;
+	if (USING_VULKAN)
+	{
+		R_VK_EndFrame(true);
+		return;
+	}
 #endif
 	if(r_swapInterval.IsModified())
 	{

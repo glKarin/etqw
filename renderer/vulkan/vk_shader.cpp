@@ -1468,7 +1468,7 @@ void RB_VK_DeleteShaderProgram(shaderProgram_t *shaderProgram, bool deleteProgra
 	common->Printf("Purge GLSL shader '%s': %d\n", shaderProgram->name, shaderProgram->program);
 
 	VKShaderProgram_t *program = shaderProgram->vk_shader;
-	VK_WaitIdle();
+	VK_WaitDeviceIdle();
 
 	VKMAP_FOREACH(VKPipeline_t *, VKPipelineStateSet_t, program->pipelinePool, i)
 	{

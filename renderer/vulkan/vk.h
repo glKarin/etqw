@@ -491,6 +491,7 @@ typedef struct VKContext_s
 
     VKCommandPool_t commandPool; // 渲染命令池
 	VkPipelineCache pipelineCache; // 渲染管线缓存
+	VkDebugUtilsMessengerEXT debugMessenger; // 调试信息
 
 	VKLIST(VkShaderModule) shaders; // 着色器列表(只能追加, 不能删除, 由上下文在销毁时清理)
 	VKPTRLIST(VKPipelineLayout_t) pipelineLayouts; // 渲染管线布局列表(只能追加, 不能删除, 由上下文在销毁时清理)
@@ -551,7 +552,7 @@ VKRenderPass_t * VK_GetCurrentRenderPass();
 void VK_EnableDynamicRendering(bool on);
 
 // Sync
-void VK_WaitIdle();
+void VK_WaitDeviceIdle();
 void VK_WaitFence(VKFence_t *fence);
 void VK_WaitFrameFence();
 void VK_WaitFrameIdle();
@@ -561,6 +562,8 @@ void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer, int type);
 void VK_SetObjectName(int objType, uint64_t handle, const char* name);
 void VK_DebugObjects();
 char * VK_DebugContext();
+void VK_CreateDebugUtilsMessenger(int messageSeverity, int messageType, void *callback, void *data);
+void VK_DestroyDebugUtilsMessenger();
 
 // Allocate handler
 VKHandle_t VK_AllocPipeline(VKPipeline_t **pipeline);
@@ -622,6 +625,7 @@ void VK_CopyColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
 void VK_CopyColorAttachmentImageToBuffer(VKBuffer_t *buffer, VKImage_t *sourceImage, int x, int y, int width, int height, int offset, int cols, int rows, VkCommandBuffer cmd);
 void VK_CopyDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int mask);
 void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, bool flipY);
+void VK_CopyImageToBuffer(VKBuffer_t *buffer, VKImage_t *sourceImage, int level, int width, int height, int offset, VkCommandBuffer cmd);
 void VK_BlitDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int dstWidth, int dstHeight, int mask, bool flipY);
 void VK_ChangeImageLayout(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectFlags, int flags, VkCommandBuffer cmd);
 void VK_MoveImageQueueFamily(VKImage_t *image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t oldQueueFamilyIndex, uint32_t newQueueFamilyIndex, int flags, VkCommandBuffer srcCmd, VkCommandBuffer dstCmd);

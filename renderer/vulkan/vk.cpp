@@ -1707,7 +1707,7 @@ void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer, int type)
 {
 	assert(VK_NULL_HANDLE != commandBuffer->semaphore.semaphores[type]);
 
-	VK_WaitIdle();
+	VK_WaitDeviceIdle();
 
 	VK_BeginCommandBuffer(commandBuffer, true);
 
@@ -1722,7 +1722,7 @@ void VK_SignalSemaphore(VKCommandBuffer_t *commandBuffer, int type)
 
 	VK_ResetCommandBuffer(commandBuffer);
 
-	VK_WaitIdle();
+	VK_WaitDeviceIdle();
 }
 
 /**
@@ -2506,7 +2506,7 @@ void VK_CreateImage(VKImage_t *res, uint32_t width, uint32_t height, int format,
         if (depth > 1)
             usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // 深度模版附加
         else
-            usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT; // 颜色附加
+            usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // 颜色附加
 
 		if(initToLayout)
 		{
@@ -3162,6 +3162,40 @@ void VK_BlitColorAttachmentImage(VKImage_t *image, int x, int y, int width, int 
     VK_ChangeImageLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0, cmd);
 }
 
+void VK_CopyImageToBuffer(VKBuffer_t *buffer, VKImage_t *sourceImage, int level, int width, int height, int offset, VkCommandBuffer cmd)
+{
+	int flags = 0;
+	VkImageLayout oldLayout = sourceImage->layout;
+
+    VK_ChangeImageLayout(sourceImage, oldLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, flags, cmd);
+
+    VkBufferImageCopy bufferImageCopy;
+    VKZERO(bufferImageCopy);
+
+    bufferImageCopy.bufferOffset = offset;
+    bufferImageCopy.bufferRowLength = 0;
+    bufferImageCopy.bufferImageHeight = 0;
+
+    VkImageSubresourceLayers srcSubresource;
+    VKZERO(srcSubresource);
+    srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    srcSubresource.mipLevel = level;
+    srcSubresource.baseArrayLayer = 0;
+    srcSubresource.layerCount = 1;
+
+    bufferImageCopy.imageOffset.x = 0;
+    bufferImageCopy.imageOffset.y = 0;
+    bufferImageCopy.imageOffset.z = 0;
+    bufferImageCopy.imageExtent.width = width;
+    bufferImageCopy.imageExtent.height = height;
+    bufferImageCopy.imageExtent.depth = 1;
+    bufferImageCopy.imageSubresource = srcSubresource;
+
+    vkCmdCopyImageToBuffer(cmd, sourceImage->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer->buffer, 1, &bufferImageCopy);
+
+    VK_ChangeImageLayout(sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, oldLayout, 0, 0, cmd);
+}
+
 static void VK_ResolveDepthStencilAttachmentImage(VKImage_t *image, int x, int y, int width, int height, int dstX, int dstY, int mask)
 {
     VkCommandBuffer cmd = vk_context.currentFrameCommandBuffer;
@@ -3484,7 +3518,7 @@ void VK_Present()
 /**
  * 转换交换链图像布局为附件
  */
-static void VK_ResetSwapchainImageLayout() {
+static void VK_ResetSwapchainImageLayout(bool acquire) {
     if (VKDYNAMIC_RENDERING_ENABLED) {
         VKASSERT(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VK_ChangeImageLayout(&vk_context.currentSwapchainImage, vk_context.currentSwapchainImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
@@ -3500,7 +3534,14 @@ static void VK_ResetSwapchainImageLayout() {
             VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
         }
     } else {
-        vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // layout change by render pass
+		if(acquire)
+			vk_context.currentSwapchainImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; // layout change by render pass
+		else
+		{
+			VKASSERT(vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || vk_context.currentSwapchainImage.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			VK_ChangeImageLayout(&vk_context.currentSwapchainImage, vk_context.currentSwapchainImage.layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
+		}
+
         if (VKMSAA_ENABLED) {
             VKASSERT(vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainMSAADepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             VK_ChangeImageLayout(&vk_context.currentSwapchainMSAADepthStencilImage, vk_context.currentSwapchainMSAADepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
@@ -3508,7 +3549,13 @@ static void VK_ResetSwapchainImageLayout() {
             vk_context.currentSwapchainMSAAImage.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             vk_context.currentSwapchainMSAADepthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         } else {
-            vk_context.currentSwapchainDepthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // layout change by render pass
+			if(acquire)
+				vk_context.currentSwapchainDepthStencilImage.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; // layout change by render pass
+			else
+			{
+				VKASSERT(vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_UNDEFINED || vk_context.currentSwapchainDepthStencilImage.layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+				VK_ChangeImageLayout(&vk_context.currentSwapchainDepthStencilImage, vk_context.currentSwapchainDepthStencilImage.layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, IFC_SRC_AT_TOP, vk_context.currentFrameCommandBuffer);
+			}
         }
     }
 }
@@ -3549,7 +3596,7 @@ void VK_BeginFrame(bool acquireImage)
     // 重置并开始当前帧的命令缓冲区
     VK_BeginFrameCommandBuffer();
     // 发送将交换链图像布局转为附件布局命令
-    VK_ResetSwapchainImageLayout();
+    VK_ResetSwapchainImageLayout(acquireImage);
     // 重置为使用初始渲染通道
     // 发送开始主渲染通道的命令
     //VK_BeginRenderPass();
@@ -3944,6 +3991,37 @@ int VK_IsImageFormatSupported(VkFormat format, VkImageTiling tiling, VkFormatFea
         return prop.linearTilingFeatures & features;
     else
         return -1;
+}
+
+void VK_DestroyDebugUtilsMessenger()
+{
+	if (VK_NULL_HANDLE != vk_context.debugMessenger)
+	{
+		vkDestroyDebugUtilsMessengerEXT(vk_context.instance.instance, vk_context.debugMessenger, VKCONTEXT_ALLOCATOR);
+		vk_context.debugMessenger = VK_NULL_HANDLE;
+	}
+}
+
+static VkBool32 VK_DebugUtilsMessengerCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageTypes, const VkDebugUtilsMessengerCallbackDataEXT *pCallbackData, void *pUserData)
+{
+	return VK_FALSE;
+}
+
+void VK_CreateDebugUtilsMessenger(int messageSeverity, int messageType, void *callback, void *data)
+{
+	if (!vkCreateDebugUtilsMessengerEXT)
+		return;
+
+	VkDebugUtilsMessengerCreateInfoEXT createInfo;
+	VKZERO(createInfo);
+	createInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+	createInfo.messageSeverity = messageSeverity > 0 ? (VkDebugUtilsMessageSeverityFlagsEXT)messageSeverity : VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+	createInfo.messageType = messageType > 0 ? (VkDebugUtilsMessageTypeFlagsEXT)messageType : VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+	createInfo.pfnUserCallback = callback ? (PFN_vkDebugUtilsMessengerCallbackEXT)callback : &VK_DebugUtilsMessengerCallback;
+	createInfo.pUserData = data;
+
+	VkResult result = vkCreateDebugUtilsMessengerEXT(vk_context.instance.instance, &createInfo, VKCONTEXT_ALLOCATOR, &vk_context.debugMessenger);
+    HANDLE_VK_ERROR_RETURN(result, "vkCreateDebugUtilsMessengerEXT");
 }
 
 /**
@@ -5284,7 +5362,7 @@ void VK_FreePipelineObject(VKPipeline_t *pipeline)
 /**
  * 同步等待设备空闲
  */
-void VK_WaitIdle()
+void VK_WaitDeviceIdle()
 {
     if(vk_context.device != VK_NULL_HANDLE)
         vkDeviceWaitIdle(vk_context.device);
@@ -5297,7 +5375,7 @@ void VK_WaitFrameIdle()
 {
 	while(vk_context.inRenderFrame)
 		Sys_Sleep(1);
-	VK_WaitIdle();
+	VK_WaitDeviceIdle();
 }
 
 /**
@@ -5306,7 +5384,7 @@ void VK_WaitFrameIdle()
 void VK_RecreateSwapchain()
 {
     // 等待设备空闲
-    VK_WaitIdle();
+    VK_WaitDeviceIdle();
     // 销毁旧的交换链
     VK_DestroySwapchain(true);
     // 创建新的交换链
@@ -5321,7 +5399,7 @@ void VK_RecreateSwapchain()
 void VK_DestroySwapchainAndSurface()
 {
     // 等待设备空闲
-    VK_WaitIdle();
+    VK_WaitDeviceIdle();
     // 销毁旧的交换链
 	VK_DestroySwapchain(false);
 	//
@@ -5339,7 +5417,7 @@ void VK_RecreateNewSwapchain()
 		return;
 	}
     // 等待设备空闲
-    VK_WaitIdle();
+    VK_WaitDeviceIdle();
     // 销毁旧的交换链
     VK_DestroySwapchain(false);
 	// 销毁图层
@@ -5880,7 +5958,7 @@ void VK_Destroy()
 
     VK_PrintContext();
     // 等待设备空闲
-    VK_WaitIdle();
+    VK_WaitDeviceIdle();
     // 销毁采样器
     VK_DestroySamplers();
     // 销毁图像视图
@@ -5929,6 +6007,8 @@ void VK_Destroy()
     VK_DestroyDevice();
     // 销毁物理设备
 	VK_DestroyPhysicalDevices();
+	// 销毁调试信息
+	VK_DestroyDebugUtilsMessenger();
     // 销毁Vulkan实例
     VK_DestroyInstance();
 

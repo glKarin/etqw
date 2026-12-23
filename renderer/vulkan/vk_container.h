@@ -15,6 +15,8 @@
 
 #define VKCMP_EQUALS(a, b) ((a) == (b))
 
+#define VKUNUSED(x) (void)(x)
+
 #define VKZERO(x) memset(&(x), 0, sizeof(x)) // non-pointer
 #define VKPTRZERO(x) memset(x, 0, sizeof(*(x))) // pointer
 #define VKARRZERO(x) memset(x, 0, sizeof(x)) // array
