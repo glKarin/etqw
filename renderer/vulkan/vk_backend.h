@@ -256,5 +256,6 @@ void R_VK_BeginRenderPass();
 void R_VK_EndRenderPass();
 VKRenderPass_t * R_VK_GetRenderPass(int rst);
 void R_VK_PrintContext();
+void R_VK_SetupDebugUtilsMessenger(int mask);
 
 #endif //_VULKAN_VKBACKEND_H

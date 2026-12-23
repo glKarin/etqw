@@ -1067,6 +1067,9 @@ void R_VK_Init()
 	R_VK_InitQuery();
 	R_VK_AddCommands();
 
+	if (r_vkEnableValidationLayer.GetBool() && r_vkDebugMessageUtils.GetBool())
+		R_VK_SetupDebugUtilsMessenger(r_vkDebugMessageUtils.GetInteger());
+
 	vk_backend.initialized = true;
 }
 
@@ -2740,7 +2743,7 @@ static VKRenderPass_t * R_VK_CreateShadowMappingRenderPass( int index )
 	attachment.stencilLoadOp = load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR; // 模版附件加载时执行操作
 	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE; // 模版附件存储时执行操作
 #endif
-	attachment.initialLayout = load ? SHADOW_MAPPING_ATTACHMENT_LAYOUT : SHADOW_MAPPING_ATTACHMENT_LAYOUT; // 图像附件初始布局
+	attachment.initialLayout = /*load ? SHADOW_MAPPING_ATTACHMENT_LAYOUT : */SHADOW_MAPPING_ATTACHMENT_LAYOUT; // 图像附件初始布局
 	attachment.finalLayout = SHADOW_MAPPING_ATTACHMENT_LAYOUT; // 图像附件最终布局
 
     // 附件
@@ -2825,6 +2828,39 @@ VKRenderPass_t * R_VK_GetRenderPass(int rst)
 	VKRenderPass_t *renderPass = renderPassLoadFuncs[rst](rst);
 	vk_backend.stageRenderPasses[rst] = renderPass;
 	return renderPass;
+}
+
+static VkBool32 R_VK_DebugUtilsMessengerCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageTypes, const VkDebugUtilsMessengerCallbackDataEXT *pCallbackData, void *pUserData)
+{
+	const char *messageSeverityText = VK_BitToName_VkDebugUtilsMessageSeverityFlagBitsEXT(messageSeverity);
+	const char *messageTypesText = VK_BitToName_VkDebugUtilsMessageTypeFlagBitsEXT(messageTypes);
+
+	common->Printf("[%s - %s]: %s\n", messageSeverityText, messageTypesText, pCallbackData->pMessage);
+
+	if (r_vkDebugMessageUtils.GetInteger() & BIT(1))
+	{
+		VKASSERT(0);
+	}
+
+	return VK_FALSE;
+}
+
+void R_VK_SetupDebugUtilsMessenger(int mask)
+{
+	VK_WaitDeviceIdle();
+
+	if (vk_context.debugMessenger)
+	{
+		VK_DestroyDebugUtilsMessenger();
+		Sys_Printf("Destroy Vulkan Debug Utils Messenger\n");
+	}
+
+	if (mask)
+	{
+		Sys_Printf("Create Vulkan Debug Utils Messenger\n");
+		VK_CreateDebugUtilsMessenger(0, 0, (void *)&R_VK_DebugUtilsMessengerCallback, NULL);
+		VKDEBUG_SET_NAME(VK_OBJECT_TYPE_DEBUG_UTILS_MESSENGER_EXT, (uint64_t)vk_context.debugMessenger, "DebugUtilsMessenger");
+	}
 }
 
 void R_VK_PrintContext()

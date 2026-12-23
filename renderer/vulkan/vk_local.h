@@ -61,6 +61,7 @@ extern idCVar r_vkEnableValidationLayer;
 extern idCVar r_vkPhysicalDevice;
 extern idCVar r_vkUseDynamicRendering;
 extern idCVar r_vkOptimizeSPIRV;
+extern idCVar r_vkDebugMessageUtils;
 
 #if IDVK_CONTAINER_SIZE_CONFIG
 extern idCVar r_vkContextPipelineSize;
@@ -125,6 +126,8 @@ void RB_RenderDepthToColor_VK(bool notPack = false);
 void RB_RenderStencilToColor_VK(int comp = 0);
 
 void R_VK_AddCommands();
+void R_VK_CheckCvars();
+
 #if 0
 void RB_ClearColor(const void *data);
 void R_AddClearColorCmd(void);

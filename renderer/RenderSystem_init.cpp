@@ -762,6 +762,10 @@ GL_CheckErrors
 */
 void GL_CheckErrors(void)
 {
+#ifdef _VULKAN
+	if (USING_VULKAN)
+		return;
+#endif
 	int		err;
 	char	s[64];
 	int		i;
@@ -2306,11 +2310,18 @@ void R_VidRestart_f(const idCmdArgs &args)
 	R_RegenerateWorld_f(idCmdArgs());
 
 	// check for problems
+#ifdef _VULKAN
+	if (!USING_VULKAN)
+	{
+#endif
 	err = qglGetError();
 
 	if (err != GL_NO_ERROR) {
 		common->Printf("glGetError() = 0x%x\n", err);
 	}
+#ifdef _VULKAN
+	}
+#endif
 
 	// start sound playing again
 	soundSystem->SetMute(false);
@@ -2705,11 +2716,18 @@ void idRenderSystemLocal::InitOpenGL(void)
 
 		globalImages->ReloadAllImages();
 		
+#ifdef _VULKAN
+		if (!USING_VULKAN)
+		{
+#endif
 		err = qglGetError();
 
 		if (err != GL_NO_ERROR) {
 			common->Printf("glGetError() = 0x%x\n", err);
 		}
+#ifdef _VULKAN
+		}
+#endif
 	}
 }
 
@@ -2775,6 +2793,10 @@ int idRenderSystemLocal::GetScreenHeight(void) const
 
 bool GL_ClearErrors(void)
 {
+#ifdef _VULKAN
+	if (USING_VULKAN)
+		return false;
+#endif
     int i = 0;
 
     while (qglGetError() != GL_NO_ERROR) {
@@ -2785,6 +2807,10 @@ bool GL_ClearErrors(void)
 
 bool GL_CheckErrors(const char *name)
 {
+#ifdef _VULKAN
+	if (USING_VULKAN)
+		return false;
+#endif
 	int		err;
 	char	s[64];
 	int		i = 0;

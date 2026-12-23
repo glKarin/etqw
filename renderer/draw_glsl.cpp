@@ -283,6 +283,10 @@ void R_CheckBackEndCvars(void)
 	}
 #endif
 #endif
+
+#ifdef _VULKAN
+	R_VK_CheckCvars();
+#endif
 }
 
 void R_GLSL_Init(void)

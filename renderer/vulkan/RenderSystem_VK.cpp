@@ -6,12 +6,13 @@
 #if IDVK_CONTAINER_SIZE_CONFIG
 idCVar r_vkUsePipelineCache("r_vkUsePipelineCache", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using pipeline cache");
 idCVar r_vkSetDebugInfo("r_vkSetDebugInfo", "0", CVAR_INTEGER | CVAR_RENDERER, "[Vulkan]: setup object debug info", 0, 2, idCmdSystem::ArgCompletion_Integer<0, 2>);
-idCVar r_vkEnableValidationLayer("r_vkEnableValidationLayer", "0", CVAR_BOOL | CVAR_RENDERER, "[Vulkan]: enable validation layer");
+idCVar r_vkEnableValidationLayer("r_vkEnableValidationLayer", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_INIT, "[Vulkan]: enable validation layer");
 idCVar r_vkUseGlobalUniform("r_vkUseGlobalUniform", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using global uniform");
 idCVar r_vkShrinkStagingBuffer("r_vkShrinkStagingBuffer", "0", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: shrink staging buffer");
 idCVar r_vkPhysicalDevice("r_vkPhysicalDevice", "-1", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: force select physical device");
 idCVar r_vkUseDynamicRendering("r_vkUseDynamicRendering", "0", CVAR_BOOL | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: using dynamic rendering");
 idCVar r_vkOptimizeSPIRV("r_vkOptimizeSPIRV", "1", CVAR_INTEGER | CVAR_RENDERER | CVAR_ARCHIVE, "[Vulkan]: enable SPIRV optimizer");
+idCVar r_vkDebugMessageUtils("r_vkDebugMessageUtils", "0", CVAR_INTEGER | CVAR_RENDERER, "[Vulkan]: enable debug message utils", 0, 2, idCmdSystem::ArgCompletion_Integer<0, 2>);
 
 #define VKCVAR_ELEMENT_RANGE , 1, (float)INT_MAX
 #define VKCVAR_MEMORY_RANGE , 1, (float)INT_MAX
@@ -143,4 +144,14 @@ void R_VK_AddCommands()
 	cmdSystem->AddCommand("vk_listPipelines", R_VK_ListPipeline, CMD_FL_RENDERER, "List pipeline pool");
 	cmdSystem->AddCommand("vk_listBuffers", R_VK_ListBuffer, CMD_FL_RENDERER, "List buffer state");
 	cmdSystem->AddCommand("vk_showContext", R_VK_ShowContext, CMD_FL_RENDERER, "Show context");
+}
+
+void R_VK_CheckCvars()
+{
+	if (r_vkDebugMessageUtils.IsModified())
+	{
+		if (r_vkEnableValidationLayer.GetBool())
+			R_VK_SetupDebugUtilsMessenger(r_vkDebugMessageUtils.GetInteger());
+		r_vkDebugMessageUtils.ClearModified();
+	}
 }
