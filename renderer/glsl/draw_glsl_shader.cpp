@@ -565,17 +565,13 @@ static void RB_GLSL_GetUniformLocations(shaderProgram_t *shader)
 
 static const GLSLShaderProp * RB_GLSL_FindShaderProp(const idList<GLSLShaderProp> &Props, int type)
 {
-	for(int i = 0; i < Props.Num()/*<= SHADER_CUSTOM*/; i++)
+	for(int i = 0; i < Props.Num(); i++)
 	{
 		const GLSLShaderProp &prop = Props[i];
 		if(prop.type == type)
 			return &prop;
 	}
 
-#ifdef _VULKAN
-	if (!USING_VULKAN)
-	{
-#endif
     if(type == SHADER_DEPTH_TO_COLOR)
     {
 #ifdef GL_ES_VERSION_3_0
@@ -583,15 +579,17 @@ static const GLSLShaderProp * RB_GLSL_FindShaderProp(const idList<GLSLShaderProp
 #else
         if(glConfig.depthTextureAvailable)
 #endif
-            common->Error("Shader prop '%d' not found!\n", type);
+            common->Error("Shader prop depthToColor '%d' not found!\n", type);
     }
+
 #ifdef GL_ES_VERSION_3_0
     else if(type == SHADER_STENCIL_TO_COLOR)
     {
         if(USING_GLES3)
-            common->Error("Shader prop '%d' not found!\n", type);
+            common->Error("Shader prop stencilToColor '%d' not found!\n", type);
     }
 #endif
+
 #ifdef _SHADOW_MAPPING
     else if(type == SHADER_DEPTH_COLOR || type == SHADER_DEPTH_PERFORATED_COLOR)
     {
@@ -600,14 +598,20 @@ static const GLSLShaderProp * RB_GLSL_FindShaderProp(const idList<GLSLShaderProp
 #else
         if(!r_useDepthTexture || !r_useCubeDepthTexture)
 #endif
-            common->Error("Shader prop '%d' not found!\n", type);
+            common->Error("Shader prop depth/depthPerforated '%d' not found!\n", type);
     }
 #endif
+
+#ifdef _RAVEN //karin: only for built-in GLSL shader in Vulkan
+    else if(type >= SHADER_DISPLACEMENT && type <= SHADER_SNIPERSTRETCH2)
+    {
+		return NULL;
+    }
+#endif
+
     else
 		common->Error("Shader prop '%d' not found!\n", type);
-#ifdef _VULKAN
-	}
-#endif
+
 	return NULL;
 }
 
