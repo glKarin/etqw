@@ -103,7 +103,7 @@ static bool R_ETC_AllowPrecompressedImage(const idImage *image, textureDepth_t d
 {
 	if(!r_useETC1.GetBool() || (!image->imgName.IsEmpty() && image->imgName[0] == '_'))
 		return false;
-	if (depthParm == TD_BUMP) return false;
+	//if (depthParm == TD_BUMP) return false;
 	//if (depthParm == TD_SPECULAR) return false;
 	return true;
 }
@@ -803,7 +803,7 @@ static int R_ETC_GenerateImageMipmapData(imageMipmap_t &imgData, const byte *pic
 	}
 
 	// select proper internal format before we resample
-	int format = R_ETC_GetPrecompressedImageType(width, height, pic);
+	int format = R_ETC_GetPrecompressedImageType(width, height, scaledBuffer);
 
 	R_ETC_GeneratePrecompressedImageLevel(imgData, format, scaled_width, scaled_height, scaledBuffer);
 
