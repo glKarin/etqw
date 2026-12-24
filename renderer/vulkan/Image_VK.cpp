@@ -1648,12 +1648,13 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 				if(baseHeight < 0)
 					baseHeight = uh;
 				//qglCompressedTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, size, imagedata);
-				imgData.AppendLevel(uw, uh, imagedata);
+				imgData.AppendCompressedLevel(uw, uh, imagedata, size);
 			}
 #if 1
 			else {
 				//qglTexImage2D(GL_TEXTURE_2D, i - skipMip, internalFormat, uw, uh, 0, externalFormat, GL_UNSIGNED_BYTE, imagedata);
-				imgData.AppendLevel(uw, uh, imagedata);
+				//imgData.AppendLevel(uw, uh, imagedata);
+				imgData.AppendCompressedLevel(uw, uh, imagedata, size);
 			}
 #endif
 		}
