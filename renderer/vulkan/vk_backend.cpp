@@ -2835,9 +2835,9 @@ static VkBool32 R_VK_DebugUtilsMessengerCallback(VkDebugUtilsMessageSeverityFlag
 	const char *messageSeverityText = VK_BitToName_VkDebugUtilsMessageSeverityFlagBitsEXT(messageSeverity);
 	const char *messageTypesText = VK_BitToName_VkDebugUtilsMessageTypeFlagBitsEXT(messageTypes);
 
-	common->Printf("[%s - %s]: %s\n", messageSeverityText, messageTypesText, pCallbackData->pMessage);
+	common->Printf("[%s-%s]: %d. %s\n", messageSeverityText, messageTypesText, vk_context.frameIndex, pCallbackData->pMessage);
 
-	if (r_vkDebugMessageUtils.GetInteger() & BIT(1))
+	if ((r_vkDebugMessageUtils.GetInteger() & BIT(1)) && messageSeverity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT && messageTypes == VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)
 	{
 		VKASSERT(0);
 	}
