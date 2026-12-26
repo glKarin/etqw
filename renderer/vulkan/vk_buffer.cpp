@@ -31,30 +31,41 @@
 
 VKBufferObject_t vk_buffer;
 
-static void R_VK_InitBufferBlock(VKBufferBlock_t *block, int type, int size) {
-	VKPTRZERO(block);
+static int R_VK_CalcBufferBlockSize(int type, int size, int *alignmentRet) {
+	int alignment;
+
 	switch(type)
 	{
 		case BT_VERTEX:
 		case BT_VERTEX_DST:
-			block->alignment = (int)vk_context.physicalDevice.properties.limits.minStorageBufferOffsetAlignment;
+			alignment = (int)vk_context.physicalDevice.properties.limits.minStorageBufferOffsetAlignment;
 			break;
 		case BT_INDEX:
 		case BT_INDEX_DST:
-			block->alignment = (int)vk_context.physicalDevice.properties.limits.minStorageBufferOffsetAlignment;
+			alignment = (int)vk_context.physicalDevice.properties.limits.minStorageBufferOffsetAlignment;
 			break;
 		case BT_UNIFORM:
 		case BT_UNIFORM_DST:
-			block->alignment = (int)vk_context.physicalDevice.properties.limits.minUniformBufferOffsetAlignment;
+			alignment = (int)vk_context.physicalDevice.properties.limits.minUniformBufferOffsetAlignment;
 			break;
 		case BT_TRANSFER:
 		case BT_TRANSFER_DST:
-			block->alignment = (int)vk_context.physicalDevice.properties.limits.optimalBufferCopyOffsetAlignment;
+			alignment = (int)vk_context.physicalDevice.properties.limits.optimalBufferCopyOffsetAlignment;
 			break;
 		default:
 			Sys_Error("Unexpected buffer type: %d\n", type);
-			return;
+			return -1;
 	}
+
+	int bufSize = VKMEM_ALIGN(size, alignment);
+	if(alignmentRet)
+		*alignmentRet = alignment;
+
+	return bufSize;
+}
+
+static void R_VK_InitBufferBlock(VKBufferBlock_t *block, int type, int size) {
+	VKPTRZERO(block);
 	const char *Names[] = {
 		"vertex",
 		"index",
@@ -65,8 +76,10 @@ static void R_VK_InitBufferBlock(VKBufferBlock_t *block, int type, int size) {
 		"index(GPU)",
 		"uniform(GPU)",
 	};
-	int bufSize = VKMEM_ALIGN(size, block->alignment);
+
+	int bufSize = R_VK_CalcBufferBlockSize(type, size, &block->alignment);
 	Sys_Printf("[Vulkan] Create %s buffer block %d size: %d -> %d(alignment: %d)\n", Names[type], vk_context.frameIndex, size, bufSize, block->alignment);
+
 	VKBuffer_t *buffer = NULL;
 	VKHandle_t handle = VK_AllocBuffer(&buffer);
 	switch(type)
@@ -115,7 +128,7 @@ static void R_VK_InitBufferBlock(VKBufferBlock_t *block, int type, int size) {
 static bool R_VK_AllocBufferBlock(VKBufferBlock_t *block, int size, VKBufferMap_t *map) {
 	if(size > block->buffer->size)
 	{
-		common->FatalError("[Vulkan] Allocate %d bytes memory must be less than %d bytes of block in one allocation\n", size, block->buffer->size);
+		Sys_Error("[Vulkan] Allocate %d bytes memory must be less than %d bytes of block in one allocation\n", size, block->buffer->size);
 		return false;
 	}
 	int offset = VKMEM_ALIGN(block->offset, block->alignment);
@@ -123,6 +136,7 @@ static bool R_VK_AllocBufferBlock(VKBufferBlock_t *block, int size, VKBufferMap_
 	//size = VKMEM_ALIGN(size, block->alignment);
 	if (block->remain - diff < size)
 		return false;
+
 	block->offset = offset;
 	block->offset += size;
 	block->remain -= size + diff;
@@ -191,15 +205,9 @@ static void R_VK_InitBufferQueue(VKBufferQueue_t *cache, int type, int size, int
 	cache->bufferType = type;
 }
 
-void R_VK_AllocBufferQueue(VKBufferQueue_t *cache, int size, VKBufferMap_t *map)
+static VKBufferBlock_t * R_VK_CreateNewBufferBlock(VKBufferQueue_t *cache)
 {
-	VKBufferBlock_t *item = cache->list;
-	for (int i = 0; i < cache->num; i++, item++) {
-		if(R_VK_AllocBufferBlock(item, size, map))
-		{
-			return;
-		}
-	}
+	VKBufferBlock_t *item;
 
 	if (!cache->list) {
 		cache->list = (VKBufferBlock_t *) VKMALLOCT(sizeof(*cache->list) * cache->size, VKBufferQueue_t::ALLOC);
@@ -216,8 +224,34 @@ void R_VK_AllocBufferQueue(VKBufferQueue_t *cache, int size, VKBufferMap_t *map)
 	item = &cache->list[index];
 	cache->num++;
 
-	R_VK_InitBufferBlock(item, cache->bufferType, cache->blockSize);
+	return item;
+}
 
+void R_VK_AllocBufferQueue(VKBufferQueue_t *cache, int size, VKBufferMap_t *map)
+{
+	VKBufferBlock_t *item;
+
+	if(size <= cache->blockSize)
+	{
+		item = cache->list;
+		for (int i = 0; i < cache->num; i++, item++) {
+			if(size <= item->buffer->size && R_VK_AllocBufferBlock(item, size, map))
+			{
+				return;
+			}
+		}
+	}
+	else
+	{
+		int bufSize = R_VK_CalcBufferBlockSize(cache->bufferType, size, NULL);
+
+		common->Warning("[Vulkan] Allocate %d bytes memory greater than %d bytes of block in one allocation, resize block queue to %d bytes.", size, cache->blockSize, bufSize);
+
+		cache->blockSize = bufSize;
+	}
+
+	item = R_VK_CreateNewBufferBlock(cache);
+	R_VK_InitBufferBlock(item, cache->bufferType, cache->blockSize);
 	R_VK_AllocBufferBlock(item, size, map);
 }
 
