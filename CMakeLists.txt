@@ -158,7 +158,7 @@ option(SUPPORT_FBX							"Support Autodesk fbx animation/static model"								ON
 option(ETC2_IMAGE							"Support ETC2 compression image"											ON)
 option(VULKAN								"Support Vulkan backend"													ON)
 if(VULKAN)
-option(SPIRV_OPTIMIZER 						"Support SPIRV optimizer" 											ON)
+option(SPIRV_OPTIMIZER 						"Support SPIRV optimizer" 													ON)
 endif()
 
 #option(FLAC_SUPPORT							"Add FLAC sound support(don't support realtime decoding)"				OFF)
@@ -207,7 +207,7 @@ include_directories("mod/quake4")
 
 option(HARDQORE								"Build the hardqore game code" 												OFF)
 option(Q4XBASE								"Build the q4xbase game code" 												OFF)
-option(HAZZZZZY								"Build the chinese subtitle game code" 												ON)
+option(HAZZZZZY								"Build the chinese subtitle game code" 										ON)
 endif()
 
 # Prey 2006

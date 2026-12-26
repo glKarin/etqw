@@ -571,7 +571,7 @@ static const GLSLShaderProp * RB_GLSL_FindShaderProp(const idList<GLSLShaderProp
 		if(prop.type == type)
 			return &prop;
 	}
-
+	
     if(type == SHADER_DEPTH_TO_COLOR)
     {
 #ifdef GL_ES_VERSION_3_0

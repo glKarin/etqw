@@ -2988,13 +2988,11 @@ idCVar harm_r_openglVersion("harm_r_openglVersion",
 #endif
 
 #ifdef _VULKAN
-bool USING_VULKAN = true;
+bool USING_VULKAN = false;
 
 const char	*r_renderBackendArgs[]	= {
 		RB_OPENGL,
-#ifdef _VULKAN
 		RB_VULKAN,
-#endif
         NULL };
 idCVar harm_r_renderBackend("harm_r_renderBackend",
                             r_renderBackendArgs[0]

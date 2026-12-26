@@ -80,7 +80,7 @@ private:
                 }
             }
         }
-        //Sys_Printf("GGG %s %d %u\n", p->name.c_str(), p->location, MD5_BlockChecksum(p->name.c_str(), p->name.Length()));
+        //Sys_Printf("GetLocation_VK: name=%s, location=%d, checksum=%u\n", p->name.c_str(), p->location, MD5_BlockChecksum(p->name.c_str(), p->name.Length()));
         p->isSet = true;
         return p->location;
     }

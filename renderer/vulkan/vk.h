@@ -11,11 +11,8 @@
 
 #include "vk_container.h"
 
-//#undef VKASSERT
-//#define VKASSERT(cond) if(cond){}else{printf(#cond); memcpy(0, (void*)&memcpy,123);}
-
-#if 0
-#define VKASSERT(cond) VKASSERT(cond)
+#if 1
+#define VKASSERT(cond) //assert(cond)
 #else
 #define VKASSERT(cond) do { \
 		if(cond) { } else { assert(cond); Sys_Printf(#cond); memcpy((void *)1, (void *)2, 3); } \

@@ -75,8 +75,13 @@ extern const float zero[];
 extern const float one[];
 extern const float negOne[];
 #ifdef COLOR_MODULATE_IS_NORMALIZED
+#ifdef _VULKAN
 extern float oneModulate[];
 extern float negOneModulate[];
+#else
+extern const float oneModulate[];
+extern const float negOneModulate[];
+#endif
 #else
 #define oneModulate one
 #define negOneModulate negOne
@@ -666,9 +671,6 @@ typedef enum {
 	RC_SWAP_BUFFERS		// can't just assume swap at end of list because
 #ifdef _SPLASHDAMAGE //karin: copy frontend parms to backend
 		, RC_COPY_PARMS
-#endif
-#ifdef _VULKANxxx
-		, RC_CLEAR_COLOR
 #endif
 } renderCommand_t;
 

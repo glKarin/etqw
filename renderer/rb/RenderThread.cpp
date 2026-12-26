@@ -196,7 +196,7 @@ bool idRenderThread::IsActive( void ) const
 
 bool idRenderThread::IsRunning( void ) const
 {
-    return multithreadActive && Sys_ThreadIsRunning(&render_thread);
+    return multithreadActive && Sys_ThreadIsRunning(&render_thread) && running;
 }
 
 #if 1

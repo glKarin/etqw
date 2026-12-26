@@ -2865,10 +2865,7 @@ void idImage::UploadScratch(const byte *data, int cols, int rows)
 #ifdef _VULKAN
 	if(USING_VULKAN)
 	{
-		//if(R_VK_DisableUploadImage())
-		//	R_VK_AddUploadScratchImageList(this, data, cols, rows);
-		//else
-			UploadScratch_VK(data, cols, rows);
+		UploadScratch_VK(data, cols, rows);
 		return;
 	}
 #endif
@@ -3181,7 +3178,7 @@ void		idImage::GenerateShadow2DDepthImage(int width, int height, textureFilter_t
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		texnum = 0;
+		texnum = 0; // TODO: unused
 		return;
 	}
 #endif
@@ -3273,7 +3270,7 @@ void		idImage::GenerateShadow2DRGBAImage(int width, int height, textureFilter_t 
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		texnum = 0;
+		texnum = 0; // TODO: unused
 		return;
 	}
 #endif
@@ -3343,7 +3340,7 @@ void idImage::GenerateShadowCubeRGBAImage(int size, textureFilter_t filterParm, 
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		texnum = 0;
+		texnum = 0; // TODO: unused
 		return;
 	}
 #endif
@@ -3441,7 +3438,7 @@ void idImage::GenerateShadowCubeDepthImage(int size, textureFilter_t filterParm,
 #ifdef _VULKAN
 	if (USING_VULKAN)
 	{
-		texnum = 0;
+		texnum = 0; // TODO: unused
 		return;
 	}
 #endif
@@ -3555,7 +3552,7 @@ void idImage::GenerateShadowCubeDepthImage(int size, textureFilter_t filterParm,
 	GL_CheckErrors();
 }
 
-#ifdef GL_ES_VERSION_3_0
+#if defined(GL_ES_VERSION_3_0) || defined(_VULKAN)
 void idImage::GenerateShadowArray( int width, int height, int numSides, textureFilter_t filterParm, textureRepeat_t repeatParm, int component, bool compare )
 {
 #ifdef _VULKAN

@@ -729,6 +729,8 @@ ID_INLINE static void RB_CalcParallelLightMatrix(const viewLight_t* vLight, int 
     if(
 #if defined(GL_ES_VERSION_3_0) || defined(_VULKAN)
         USING_MODERN_API &&
+#else
+		false &&
 #endif
         r_shadowMapParallelSplitFrustums > 0)
 	{
@@ -1619,7 +1621,7 @@ ID_INLINE static void RB_ShadowMappingInteraction_setupMVP(const drawInteraction
 			idRenderMatrix clipMVP;
 			idRenderMatrix::Multiply( lightProjectionRenderMatrix, modelToLightRenderMatrix, clipMVP );
 
-            idRenderMatrix MVP;
+			idRenderMatrix MVP;
 #ifdef _VULKAN
             if (USING_VULKAN)
 			    idRenderMatrix::Multiply(renderMatrix_clipSpaceToWindowSpace_VK, clipMVP, MVP);
@@ -1647,7 +1649,7 @@ ID_INLINE static void RB_ShadowMappingInteraction_setupMVP(const drawInteraction
 			idRenderMatrix clipMVP;
 			idRenderMatrix::Multiply( lightProjectionRenderMatrix, modelToLightRenderMatrix, clipMVP );
 
-		    idRenderMatrix MVP;
+			idRenderMatrix MVP;
 #ifdef _VULKAN
 		    if (USING_VULKAN)
 			    idRenderMatrix::Multiply(renderMatrix_clipSpaceToWindowSpace_VK, clipMVP, MVP);
@@ -1675,7 +1677,7 @@ ID_INLINE static void RB_ShadowMappingInteraction_setupMVP(const drawInteraction
 		idRenderMatrix clipMVP;
 		idRenderMatrix::Multiply( lightProjectionRenderMatrix, modelToLightRenderMatrix, clipMVP );
 
-	    idRenderMatrix MVP;
+		idRenderMatrix MVP;
 #ifdef _VULKAN
 	    if (USING_VULKAN)
 		    idRenderMatrix::Multiply(renderMatrix_clipSpaceToWindowSpace_VK, clipMVP, MVP);

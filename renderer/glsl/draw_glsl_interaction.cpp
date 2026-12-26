@@ -726,11 +726,15 @@ void RB_GLSL_DrawInteractions(void)
 				if(USING_VULKAN)
 					func = r_stencilShadowCombine ? RB_GLSL_DrawInteraction_stencilShadow_soft_copyStencil_combine_VK : RB_GLSL_DrawInteraction_stencilShadow_soft_copyStencil_VK;
 				else
+				{
 #endif
 				if(r_stencilShadowSoftCopyStencilBuffer)
 					func = r_stencilShadowCombine ? RB_GLSL_DrawInteraction_stencilShadow_soft_copyStencil_combine : RB_GLSL_DrawInteraction_stencilShadow_soft_copyStencil;
 				else
 					func = r_stencilShadowCombine ? RB_GLSL_DrawInteraction_stencilShadow_soft_copyDepth_combine : RB_GLSL_DrawInteraction_stencilShadow_soft_copyDepth;
+#ifdef _VULKAN
+				}
+#endif
 			}
 		}
 #endif
