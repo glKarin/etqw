@@ -576,7 +576,11 @@ there may still be future references to dynamically created surfaces.
 #ifdef _VULKAN
 vertCache_t	*idVertexCache::AllocFrameTemp(void *data, int size, bool indexBuffer)
 #else
+#ifdef SEPARATE_INDEX_BUFFER
+vertCache_t	*idVertexCache::AllocFrameTemp(void *data, int size, bool indexBuffer)
+#else
 vertCache_t	*idVertexCache::AllocFrameTemp(void *data, int size)
+#endif
 #endif
 {
 #ifdef _VULKAN
