@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "../tr_local.h"
+#include "../image/Image_load_compression.h"
 
 typedef struct VKImageFilter_s
 {
@@ -1027,7 +1028,6 @@ if rows = cols * 6, assume it is a cube map animation
 */
 void idImage::UploadScratch_VK(const byte *data, int cols, int rows)
 {
-	int			i;
 	const bool rendering = vk_context.inRenderPass;
 
 	// if rows = cols * 6, assume it is a cube map animation
@@ -1690,3 +1690,463 @@ void idImage::UploadPrecompressedImage_VK(byte *data, int len)
 	SetImageFilterAndRepeat_VK();
 }
 
+static bool R_VK_ETC_myglTexImage2D(const imageMipmap_t &imgData, int icType, int scaled_width, int scaled_height, VKImage_t *vk_image)
+{
+	int skipMip = imgData.SkipMipmaps(scaled_width, scaled_height);
+
+	if (skipMip >= imgData.NumLevels())
+		return false;
+
+	const byte *imagedataBasePtr = imgData.GetData(skipMip);
+
+	VkFormat internalFormat = VK_FORMAT_UNDEFINED;
+
+	switch (icType) {
+		case IC_RGBA4444:
+			internalFormat = VK_FORMAT_R4G4B4A4_UNORM_PACK16;
+			break;
+		case IC_ETC1:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+			break;
+#ifdef _COMPRESSION_IMAGE_ETC2
+		case IC_ETC2_RGBA8:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+			break;
+#endif
+		default:
+			Sys_Error("Invalid ETC precompressed format\n");
+			return false;
+	}
+
+	int numMipmaps = imgData.NumLevels() - skipMip;
+	int imagedataSize = imgData.RemainDataSize(skipMip);
+
+	VK_CreateImage(vk_image, imgData.Width(skipMip), imgData.Height(skipMip), internalFormat, false, 1, numMipmaps, IU_SAMPLER, 0, false);
+
+	R_VK_AllocImageBuffer(vk_image, imagedataSize, imagedataBasePtr, imgData.LodPtr() + skipMip, numMipmaps);
+
+	return true;
+}
+
+static bool R_VK_ETC_myglTexImage2DCube(const imageMipmap_t &imgData, int icType, int scaled_width, int scaled_height, VKImage_t *vk_image)
+{
+	int skipMip = imgData.SkipMipmaps(scaled_width, scaled_height);
+
+	if (skipMip >= imgData.NumLevels())
+		return false;
+
+	const byte *imagedataBasePtr = imgData.GetData(skipMip);
+
+	VkFormat internalFormat = VK_FORMAT_UNDEFINED;
+
+	switch (icType) {
+		case IC_RGBA4444:
+			internalFormat = VK_FORMAT_R4G4B4A4_UNORM_PACK16;
+			break;
+		case IC_ETC1:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+			break;
+#ifdef _COMPRESSION_IMAGE_ETC2
+		case IC_ETC2_RGBA8:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+			break;
+#endif
+		default:
+			Sys_Error("Invalid ETC precompressed format\n");
+			return false;
+	}
+
+	int numMipmaps = imgData.NumLevels() - skipMip;
+	int imagedataSize = imgData.RemainDataSize(skipMip);
+
+	VK_CreateImage(vk_image, imgData.Width(skipMip), imgData.Height(skipMip), internalFormat, true, 1, numMipmaps, IU_SAMPLER, 0, false);
+
+	R_VK_AllocImageBuffer(vk_image, imagedataSize, imagedataBasePtr, imgData.LodPtr() + skipMip, numMipmaps);
+
+	return true;
+}
+
+static bool R_VK_ETC_uploadetc(const char *filename, int uploadWidth, int uploadHeight, VKImage_t *vk_image)
+{
+	byte *data = R_ETC_CheckPrecompressedImage(filename);
+	if (!data)
+		return false;
+
+	ddsFileHeader_t	*header = (ddsFileHeader_t *)(data + 4);
+
+	VkFormat internalFormat = VK_FORMAT_UNDEFINED;
+
+	int fullWidth = header->dwWidth;
+	int fullHeight = header->dwHeight;
+
+	int icType;
+
+	switch (header->ddspf.dwFourCC) {
+		case DDS_FOURCC_RGBA4444:
+			internalFormat = VK_FORMAT_R4G4B4A4_UNORM_PACK16;
+			icType = IC_RGBA4444;
+			break;
+		case DDS_FOURCC_ETC1:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+			icType = IC_ETC1;
+			break;
+#ifdef _COMPRESSION_IMAGE_ETC2
+		case DDS_FOURCC_ETC2:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+			icType = IC_ETC2_RGBA8;
+			break;
+#endif
+		default:
+			Sys_Error("Invalid ETC precompressed format\n");
+			return false;
+	}
+
+	int numMipmaps = 1;
+
+	if (header->dwFlags & DDSF_MIPMAPCOUNT) {
+		numMipmaps = header->dwMipMapCount;
+	}
+
+	int uw = fullWidth;
+	int uh = fullHeight;
+
+	// We may skip some mip maps if we are downsizing
+	int skipMip = 0;
+
+	byte *imagedata = data + sizeof(ddsFileHeader_t) + 4;
+	int imagedataSize = 0;
+	byte *imagedataBasePtr = NULL;
+	imageMipmap_t levels;
+
+	for (int i = 0 ; i < numMipmaps; i++) {
+		int size = R_ETC_GetPrecompressedImageSize(icType, uw, uh);
+
+		if (uw > uploadWidth || uh > uploadHeight) {
+			skipMip++;
+		} else {
+			imagedataSize += size;
+			if (!imagedataBasePtr)
+				imagedataBasePtr = imagedata;
+			levels.AppendEmptyLevel(uw, uh);
+		}
+
+		if (size <= 0)
+		{
+			R_StaticFree(data);
+			return false;
+		}
+
+		imagedata += size;
+		uw /= 2;
+		uh /= 2;
+
+		if (uw < 1) {
+			uw = 1;
+		}
+
+		if (uh < 1) {
+			uh = 1;
+		}
+	}
+
+	if (!imagedataBasePtr)
+	{
+		R_StaticFree(data);
+		return false;
+	}
+
+	VK_CreateImage(vk_image, levels.Width(0), levels.Height(0), internalFormat, false, 1, levels.NumLevels(), IU_SAMPLER, 0, false);
+
+	R_VK_AllocImageBuffer(vk_image, imagedataSize, imagedataBasePtr, levels.LodPtr(), levels.NumLevels());
+
+	R_StaticFree(data);
+
+	return true;
+}
+
+static bool R_VK_ETC_uploadetc_cube(const char *filename, int uploadWidth, VKImage_t *vk_image)
+{
+	byte *data = R_ETC_CheckPrecompressedImage(filename);
+	if (!data)
+		return false;
+
+	ddsFileHeader_t	*header = (ddsFileHeader_t *)(data + 4);
+
+	if ((header->dwCaps1 & DDSF_COMPLEX) == 0 || (header->dwCaps2 & DDSF_CUBEMAP) == 0 || (header->dwCaps2 & (DDSF_CUBEMAP_POSITIVEX | DDSF_CUBEMAP_NEGATIVEX | DDSF_CUBEMAP_POSITIVEY | DDSF_CUBEMAP_NEGATIVEY | DDSF_CUBEMAP_POSITIVEZ | DDSF_CUBEMAP_NEGATIVEZ)) == 0) {
+		common->Warning("R_ETC_CheckPrecompressedCubeImage( %s ): not cube map image", filename);
+		R_StaticFree(data);
+		return NULL;
+	}
+
+	if (header->dwWidth != header->dwHeight) {
+		common->Warning("R_ETC_CheckPrecompressedCubeImage( %s ): width(%d) != height(%d)", filename, header->dwWidth, header->dwHeight);
+		R_StaticFree(data);
+		return NULL;
+	}
+
+	VkFormat internalFormat = VK_FORMAT_UNDEFINED;
+
+	int fullWidth = header->dwWidth;
+
+	int icType;
+
+	switch (header->ddspf.dwFourCC) {
+		case DDS_FOURCC_RGBA4444:
+			internalFormat = VK_FORMAT_R4G4B4A4_UNORM_PACK16;
+			icType = IC_RGBA4444;
+			break;
+		case DDS_FOURCC_ETC1:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+			icType = IC_ETC1;
+			break;
+#ifdef _COMPRESSION_IMAGE_ETC2
+		case DDS_FOURCC_ETC2:
+			internalFormat = VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+			icType = IC_ETC2_RGBA8;
+			break;
+#endif
+		default:
+			Sys_Error("Invalid ETC precompressed format\n");
+			return false;
+	}
+
+	int numMipmaps = 1;
+
+	if (header->dwFlags & DDSF_MIPMAPCOUNT) {
+		numMipmaps = header->dwMipMapCount;
+	}
+
+	int uw = fullWidth;
+
+	// We may skip some mip maps if we are downsizing
+	int skipMip = 0;
+
+	byte *imagedata = data + sizeof(ddsFileHeader_t) + 4;
+	int imagedataSize = 0;
+	byte *imagedataBasePtr = NULL;
+	imageMipmap_t levels;
+
+	for (int i = 0 ; i < numMipmaps; i++) {
+		int size = 0;
+
+		if (uw > uploadWidth) {
+			skipMip++;
+			size = R_ETC_GetPrecompressedImageSize(icType, uw, uw) * 6;
+		} else {
+			imagedataSize += size;
+			if (!imagedataBasePtr)
+				imagedataBasePtr = imagedata;
+			levels.AppendEmptyLevel(uw, uw);
+		}
+
+		if (size <= 0)
+		{
+			R_StaticFree(data);
+			return false;
+		}
+
+		imagedata += size;
+		uw /= 2;
+
+		if (uw < 1) {
+			uw = 1;
+		}
+	}
+
+	VK_CreateImage(vk_image, levels.Width(0), levels.Height(0), internalFormat, true, 1, levels.NumLevels(), IU_SAMPLER, 0, false);
+
+	R_VK_AllocImageBuffer(vk_image, imagedataSize, imagedataBasePtr, levels.LodPtr(), levels.NumLevels());
+
+	R_StaticFree(data);
+
+	return true;
+}
+
+
+bool idImage::GenerateImageETC_VK(const byte *pic, int width, int height,
+                      textureFilter_t filterParm, bool allowDownSizeParm,
+                      textureRepeat_t repeatParm, textureDepth_t depthParm)
+{
+    if(!R_ETC_AllowPrecompressedImage(this, depthParm))
+        return false;
+
+	int	scaled_width = MakePowerOfTwo(width);
+	int scaled_height = MakePowerOfTwo(height);
+	if (scaled_width != width || scaled_height != height) {
+		common->Error("R_CreateImage: not a power of 2 image");
+	}
+
+	PurgeImage();
+
+	filter = filterParm;
+	allowDownSize = allowDownSizeParm;
+	repeat = repeatParm;
+	depth = depthParm;
+
+	if (!glConfig.isInitialized) {
+		return false;
+	}
+
+	GetDownsize(scaled_width, scaled_height);
+
+	// select proper internal format before we resample
+	internalFormat = GL_RGBA;
+
+	int uw = width;
+	int uh = height;
+
+	if ((scaled_width == uw) && (scaled_height == uh)) {
+	} else {
+		uw >>= 1;
+		uh >>= 1;
+
+		if (uw < 1) {
+			uw = 1;
+		}
+
+		if (uh < 1) {
+			uh = 1;
+		}
+
+		while (uw > scaled_width || uh > scaled_height) {
+			uw >>= 1;
+			uh >>= 1;
+
+			if (uw < 1) {
+				uw = 1;
+			}
+
+			if (uh < 1) {
+				uh = 1;
+			}
+		}
+
+		// one might have shrunk down below the target size
+		scaled_width = uw;
+		scaled_height = uh;
+	}
+
+	uploadHeight = scaled_height;
+	uploadWidth = scaled_width;
+#ifdef _SPLASHDAMAGE
+	sourceWidth = scaled_width;
+	sourceHeight = scaled_height;
+#endif
+	type = TT_2D;
+
+	char filename[MAX_IMAGE_NAME];
+	ImageProgramStringToCompressedFileName(imgName, filename);
+	idStr etcCompressionFileName = R_ETC_GeneratePrecompressionFileName(filename);
+
+	VKImage_t tempImage;
+	VKZERO(tempImage);
+
+	if(!R_VK_ETC_uploadetc(etcCompressionFileName, scaled_width, scaled_height, &tempImage))
+	{
+		imageMipmap_t imgData;
+		int icType = R_ETC_GenerateImageMipmapData(imgData, pic, width, height, filterParm, allowDownSizeParm, repeatParm, depthParm);
+
+		// create and upload the mip map levels, which we do in all cases, even if we don't think they are needed
+		if (R_VK_ETC_myglTexImage2D(imgData, icType, scaled_width, scaled_height, &tempImage))
+			R_ETC_WritePrecompressedImage(etcCompressionFileName, icType, false, imgData);
+	}
+
+	if (VK_NULL_HANDLE != tempImage.image)
+	{
+		// generate the texture number
+		texnum = VK_AllocImage(&vk_image);
+		*vk_image = tempImage;
+
+		Bind();
+
+		SetImageFilterAndRepeat_VK();
+
+		SetDebugInfo_VK(false);
+		VkSampler sampler = R_VK_GetSampler(filter, repeat, false, vk_image->mipLevels - 1);
+		vk_image->sampler = sampler;
+
+		return true;
+	}
+	else
+		return false;
+}
+
+
+bool idImage::GenerateCubeImageETC_VK(const byte *pic[6], int size,
+                                textureFilter_t filterParm, bool allowDownSizeParm,
+                                textureDepth_t depthParm)
+{
+	int			scaled_width, scaled_height;
+	int			width, height;
+
+	if(!R_ETC_AllowPrecompressedImage(this, depthParm))
+		return false;
+
+	PurgeImage();
+
+	filter = filterParm;
+	allowDownSize = allowDownSizeParm;
+	depth = depthParm;
+
+	type = TT_CUBIC;
+
+	// if we don't have a rendering context, just return after we
+	// have filled in the parms.  We must have the values set, or
+	// an image match from a shader before OpenGL starts would miss
+	// the generated texture
+	if (!glConfig.isInitialized) {
+		return false;
+	}
+
+	width = height = size;
+#ifdef _SPLASHDAMAGE
+	sourceWidth = width;
+	sourceHeight = height;
+#endif
+
+	// select proper internal format before we resample
+	internalFormat = SelectInternalFormat(pic, 6, width, height, depth);
+
+	// don't bother with downsample for now
+	scaled_width = width;
+	scaled_height = height;
+
+	uploadHeight = scaled_height;
+	uploadWidth = scaled_width;
+
+	char filename[MAX_IMAGE_NAME];
+	ImageProgramStringToCompressedFileName(imgName, filename);
+	idStr etcCompressionFileName = R_ETC_GeneratePrecompressionFileName(filename);
+
+	VKImage_t tempImage;
+	VKZERO(tempImage);
+
+	if(!R_VK_ETC_uploadetc_cube(etcCompressionFileName, scaled_width, &tempImage))
+	{
+		imageMipmap_t imgData;
+		int icType = R_ETC_GenerateCubeImageMipmapData(imgData, pic, width, filterParm, allowDownSizeParm, depthParm);
+
+		// create and upload the mip map levels, which we do in all cases, even if we don't think they are needed
+		if (R_VK_ETC_myglTexImage2DCube(imgData, icType, scaled_width, scaled_height, &tempImage))
+			R_ETC_WritePrecompressedImage(etcCompressionFileName, icType, true, imgData);
+	}
+
+	if (VK_NULL_HANDLE != tempImage.image)
+	{
+		// generate the texture number
+		texnum = VK_AllocImage(&vk_image);
+		*vk_image = tempImage;
+
+		Bind();
+
+		SetDebugInfo_VK(false);
+		// no other clamp mode makes sense
+		// set the minimize / maximize filtering
+		VkSampler sampler = R_VK_GetSampler(filter, TR_REPEAT, false, vk_image->mipLevels - 1);
+		vk_image->sampler = sampler;
+
+		return true;
+	}
+	else
+		return false;
+}

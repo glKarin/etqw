@@ -1,5 +1,7 @@
 //Code from raspberrypi q3
 
+#include "Image_load_compression.h"
+
 #include "../etc/etc.h"
 
 #if 1
@@ -20,27 +22,8 @@
 #define IMG_NAME_ALLOW_CACHE(cachefname) ((cachefname) && (cachefname)[0] && (cachefname)[0] != '_')
 #define IMG_NAME_NOT_ALLOW_CACHE(cachefname) (!(cachefname) || !(cachefname)[0] || (cachefname)[0] == '_')
 
-enum {
-    IC_ETC1 = 1,
-    IC_RGBA4444 = 2,
-#ifdef _COMPRESSION_IMAGE_ETC2
-    IC_ETC2_RGBA8 = 3,
-#endif
-};
-
 #define IMAGE_COMPRESSION_MAGIC ((unsigned int)('i' << 24 | 'd' << 16 | 't' << 8 | 't'))
 #define IMAGE_COMPRESSION_VERSION ((unsigned int)(0x00010001))
-
-#define DDS_FOURCC_ETC1 DDS_MAKEFOURCC('E', 'T', 'C', '1')
-#define DDS_FOURCC_RGBA4444 DDS_MAKEFOURCC('R', '4', 'A', '4')
-#define DDS_FOURCC_ETC2 DDS_MAKEFOURCC('E', 'T', 'C', '2')
-
-#define R_ETC_AllowPrecompressedFile etcavail
-#define R_ETC_ImageWithoutAlpha isopaque
-#define R_ETC_UploadPrecompressedCubeImage uploadetc_cube
-#define R_ETC_UploadPrecompressedImage uploadetc
-#define R_ETC_CompressedTexImage2D myglTexImage2D
-#define R_ETC_CompressedTexImage2DCube myglTexImage2DCube
 
 ID_INLINE static unsigned int etc1_data_size(unsigned int width, unsigned int height) {
     return (((width + 3) & ~3) * ((height + 3) & ~3)) >> 1;
@@ -90,7 +73,11 @@ ID_INLINE static bool R_IsKeepSize(int w)
 
 ID_INLINE static bool R_IsETC2Supported()
 {
-    return USING_GLES3;
+    return USING_GLES3
+#ifdef _VULKAN
+		|| USING_VULKAN
+#endif
+	;
 }
 
 ID_INLINE static bool R_IsETC2Enabled()
@@ -99,7 +86,7 @@ ID_INLINE static bool R_IsETC2Enabled()
 }
 #endif
 
-static bool R_ETC_AllowPrecompressedImage(const idImage *image, textureDepth_t depthParm)
+bool R_ETC_AllowPrecompressedImage(const idImage *image, textureDepth_t depthParm)
 {
 	if(!r_useETC1.GetBool() || (!image->imgName.IsEmpty() && image->imgName[0] == '_'))
 		return false;
@@ -108,7 +95,7 @@ static bool R_ETC_AllowPrecompressedImage(const idImage *image, textureDepth_t d
 	return true;
 }
 
-static idStr R_ETC_GeneratePrecompressionFileName(const char *name)
+idStr R_ETC_GeneratePrecompressionFileName(const char *name)
 {
 	idStr str(name);
 	str.StripFileExtension();
@@ -117,7 +104,7 @@ static idStr R_ETC_GeneratePrecompressionFileName(const char *name)
 	return str;
 }
 
-static int R_ETC_GetPrecompressedImageSize(int format, int width, int height)
+int R_ETC_GetPrecompressedImageSize(int format, int width, int height)
 {
 	switch(format)
 	{
@@ -354,7 +341,7 @@ static void R_ETC_GeneratePrecompressedCubeImageLevel(imageMipmap_t &imgData, in
 {
 	int size = R_ETC_GetPrecompressedImageSize(format, width, width);
 
-	imgData.AppendEmptyCompressedLevel(width, width);
+	imgData.AppendEmptyLevel(width, width);
 
 	for(int i = 0; i < 6; i++)
 	{
@@ -384,7 +371,7 @@ static void R_ETC_GeneratePrecompressedCubeImageLevel(imageMipmap_t &imgData, in
 	}
 }
 
-static bool R_ETC_WritePrecompressedImage(const char *filename, int altInternalFormat, bool cubemap, const imageMipmap_t &imgData)
+bool R_ETC_WritePrecompressedImage(const char *filename, int altInternalFormat, bool cubemap, const imageMipmap_t &imgData)
 {
     if(!r_useETC1Cache.GetBool())
 		return false;
@@ -474,7 +461,7 @@ static bool R_ETC_WritePrecompressedImage(const char *filename, int altInternalF
 	return true;
 }
 
-static byte * R_ETC_CheckPrecompressedImage(const char *filename)
+byte * R_ETC_CheckPrecompressedImage(const char *filename)
 {
 	if (!R_ETC_AllowPrecompressedFile(filename))
 		return NULL;
@@ -722,9 +709,7 @@ static bool uploadetc_cube(const char *filename, int uploadWidth)
 	return true;
 }
 
-static int R_ETC_GenerateImageMipmapData(imageMipmap_t &imgData, const byte *pic, int width, int height,
-							textureFilter_t filter, bool allowDownSize,
-							textureRepeat_t repeat, textureDepth_t depth)
+int R_ETC_GenerateImageMipmapData(imageMipmap_t &imgData, const byte *pic, int width, int height, textureFilter_t filter, bool allowDownSize, textureRepeat_t repeat, textureDepth_t depth)
 {
 	bool	preserveBorder;
 	byte		*scaledBuffer;
@@ -831,7 +816,7 @@ static int R_ETC_GenerateImageMipmapData(imageMipmap_t &imgData, const byte *pic
 
 		miplevel++;
 
-#ifdef _SPLASHDAMAGE
+#ifdef _SPLASHDAMAGExxx
 		if(mipmapState != defaultMipmapState)
 		SetMipmapLevel( scaledBuffer, scaled_width, scaled_height, miplevel, mipmapState );
 #endif
@@ -854,9 +839,7 @@ static int R_ETC_GenerateImageMipmapData(imageMipmap_t &imgData, const byte *pic
 	return format;
 }
 
-static int R_ETC_GenerateCubeImageMipmapData(imageMipmap_t &imgData, const byte *pic[6], int size,
-								textureFilter_t filter, bool allowDownSize,
-								textureDepth_t depth)
+int R_ETC_GenerateCubeImageMipmapData(imageMipmap_t &imgData, const byte *pic[6], int size, textureFilter_t filter, bool allowDownSize, textureDepth_t depth)
 {
 	int			scaled_width, scaled_height;
 	int			width, height;

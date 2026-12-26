@@ -185,7 +185,7 @@ typedef struct imageMipmap_s
 		data.AppendPODData(imgData, dataSize);
 	}
 
-	void AppendEmptyCompressedLevel(int w, int h) {
+	void AppendEmptyLevel(int w, int h) {
 		imageMipmapLevel_t &lod = mipmaps.Alloc();
 		lod.width = w;
 		lod.height = h;
@@ -226,6 +226,15 @@ typedef struct imageMipmap_s
 
 	const byte * GetData(int level) const {
 		return &data[mipmaps[level].offset];
+	}
+
+	int RemainDataSize(int level) const {
+		int size = 0;
+		for (int i = level; i < mipmaps.Num(); i++)
+		{
+			size += mipmaps[i].length;
+		}
+		return size;
 	}
 
 	int Width(int level) const {
@@ -473,7 +482,13 @@ class idImage
 		void		GenerateImage_VK(const byte *pic, int width, int height,
 									  textureFilter_t filter, bool allowDownSize,
 									  textureRepeat_t repeat, textureDepth_t depth);
+		bool		GenerateImageETC_VK(const byte *pic, int width, int height,
+		                              textureFilter_t filter, bool allowDownSize,
+		                              textureRepeat_t repeat, textureDepth_t depth);
 		void		GenerateCubeImage_VK(const byte *pic[6], int size,
+		                                  textureFilter_t filter, bool allowDownSize,
+		                                  textureDepth_t depth);
+		bool		GenerateCubeImageETC_VK(const byte *pic[6], int size,
 		                                  textureFilter_t filter, bool allowDownSize,
 		                                  textureDepth_t depth);
 	    void		GenerateDepthStencilImage_VK( int width, int height, bool allowDownSize, textureFilter_t filter, textureRepeat_t repeat, int component = 24, int stencilComponent = 8, bool compare = false);

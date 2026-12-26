@@ -475,13 +475,15 @@ bool idImage::GenerateImageETC(const byte *pic, int width, int height,
                       textureFilter_t filterParm, bool allowDownSizeParm,
                       textureRepeat_t repeatParm, textureDepth_t depthParm)
 {
+	if(!R_ETC_AllowPrecompressedImage(this, depthParm))
+		return false;
+
 #ifdef _VULKAN
 	if (USING_VULKAN)
-		return false;
+	{
+		return GenerateImageETC_VK(pic, width, height, filterParm, allowDownSizeParm, repeatParm, depthParm);
+	}
 #endif
-
-    if(!R_ETC_AllowPrecompressedImage(this, depthParm))
-        return false;
 
 	int	scaled_width = MakePowerOfTwo(width);
 	int scaled_height = MakePowerOfTwo(height);
@@ -1040,15 +1042,17 @@ bool idImage::GenerateCubeImageETC(const byte *pic[6], int size,
                                 textureFilter_t filterParm, bool allowDownSizeParm,
                                 textureDepth_t depthParm)
 {
+	if(!R_ETC_AllowPrecompressedImage(this, depthParm))
+		return false;
+		
 #ifdef _VULKAN
 	if (USING_VULKAN)
-		return false;
+	{
+		return GenerateCubeImageETC_VK(pic, size, filterParm, allowDownSizeParm, depthParm);
+	}
 #endif
 	int			scaled_width, scaled_height;
 	int			width, height;
-
-	if(!R_ETC_AllowPrecompressedImage(this, depthParm))
-		return false;
 
 	PurgeImage();
 
@@ -1654,7 +1658,7 @@ void idImage::WritePrecompressedImage()
 	if (!USING_GL || !USING_VULKAN)
 		return;
 #else
-	if (!USING_VULKAN)
+	if (!USING_GL)
 		return;
 #endif
 
